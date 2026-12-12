@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'screens/login_page.dart';
 import 'services/inventory_api.dart';
 
-void main() => runApp(const AbSnackApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const AbSnackApp());
+}
 
 class AbSnackApp extends StatelessWidget {
   const AbSnackApp({super.key});

@@ -1,13 +1,127 @@
 import 'dart:convert';
 
 import 'package:ab_snack/screens/login_page.dart';
+import 'package:ab_snack/screens/users_page.dart';
 import 'package:ab_snack/services/inventory_api.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('sesi tersimpan dipulihkan dan sesi kedaluwarsa dihapus', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'ab_snack_session_http://example.test': 'token',
+    });
+    var expired = false;
+    final api = InventoryApi(
+      baseUrl: 'http://example.test',
+      client: MockClient((request) async {
+        if (request.url.path == '/auth/me') {
+          return expired
+              ? http.Response('{"error":"Sesi berakhir"}', 401)
+              : http.Response('{"username":"owner","role":"owner"}', 200);
+        }
+        return http.Response('[]', 200);
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(home: LoginGate(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('Catatan stok'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    expired = true;
+    await tester.pumpWidget(MaterialApp(home: LoginGate(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('Masuk'), findsOneWidget);
+    expect(
+      await const FlutterSecureStorage().read(
+        key: 'ab_snack_session_http://example.test',
+      ),
+      isNull,
+    );
+  });
+
+  testWidgets('koneksi terputus tidak menghapus sesi dan bisa dicoba lagi', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'ab_snack_session_http://example.test': 'token',
+    });
+    var online = false;
+    final api = InventoryApi(
+      baseUrl: 'http://example.test',
+      client: MockClient((request) async {
+        if (!online) throw http.ClientException('offline');
+        if (request.url.path == '/auth/me') {
+          return http.Response('{"username":"owner","role":"owner"}', 200);
+        }
+        return http.Response('[]', 200);
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(home: LoginGate(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tidak dapat memeriksa sesi'), findsOneWidget);
+    expect(
+      await const FlutterSecureStorage().read(
+        key: 'ab_snack_session_http://example.test',
+      ),
+      'token',
+    );
+    online = true;
+    await tester.tap(find.text('Coba lagi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Catatan stok'), findsOneWidget);
+  });
+
+  testWidgets(
+    'form ganti password memvalidasi konfirmasi dan mengirim password lama',
+    (tester) async {
+      Map<String, dynamic>? submitted;
+      final api = InventoryApi(
+        baseUrl: 'http://example.test',
+        client: MockClient((request) async {
+          expect(request.url.path, '/auth/password');
+          submitted = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response('{"ok":true}', 200);
+        }),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PasswordForm(api: api, name: 'owner'),
+        ),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password saat ini'),
+        'password-lama',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password baru'),
+        'password-baru',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Ulangi password baru'),
+        'tidak-sama',
+      );
+      await tester.tap(find.text('Simpan password'));
+      await tester.pumpAndSettle();
+      expect(find.text('Password tidak sama.'), findsOneWidget);
+      expect(submitted, isNull);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Ulangi password baru'),
+        'password-baru',
+      );
+      await tester.tap(find.text('Simpan password'));
+      await tester.pumpAndSettle();
+      expect(submitted, {
+        'current_password': 'password-lama',
+        'password': 'password-baru',
+      });
+    },
+  );
   for (final role in ['owner', 'staff']) {
     testWidgets('login $role, navigasi akun, dan logout', (tester) async {
       final api = InventoryApi(
@@ -31,6 +145,7 @@ void main() {
         }),
       );
       await tester.pumpWidget(MaterialApp(home: LoginGate(api: api)));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Username'),
         'uji',
@@ -74,6 +189,7 @@ void main() {
       }),
     );
     await tester.pumpWidget(MaterialApp(home: LoginGate(api: api)));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Username'),
       'owner',
@@ -127,6 +243,7 @@ void main() {
       }),
     );
     await tester.pumpWidget(MaterialApp(home: LoginGate(api: api)));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Username'),
       'owner',

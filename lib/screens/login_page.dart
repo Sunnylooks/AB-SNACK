@@ -16,6 +16,8 @@ class _LoginGateState extends State<LoginGate> {
   final password = TextEditingController();
   bool busy = false;
   bool hidePassword = true;
+  bool restoring = true;
+  String? restoreError;
   String? error;
 
   @override
@@ -27,6 +29,26 @@ class _LoginGateState extends State<LoginGate> {
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
     };
+    restore();
+  }
+
+  Future<void> restore() async {
+    setState(() {
+      restoring = true;
+      restoreError = null;
+    });
+    try {
+      await widget.api.restoreSession();
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => restoreError =
+              'Tidak dapat memeriksa sesi. Periksa koneksi dan coba lagi.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => restoring = false);
+    }
   }
 
   @override
@@ -58,7 +80,7 @@ class _LoginGateState extends State<LoginGate> {
     try {
       await widget.api.logout();
     } catch (_) {
-      widget.api.clearSession();
+      await widget.api.clearSession();
     }
     if (mounted) {
       setState(() {
@@ -70,6 +92,36 @@ class _LoginGateState extends State<LoginGate> {
 
   @override
   Widget build(BuildContext context) {
+    if (restoring) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (restoreError != null) {
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(restoreError!, textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: restore,
+                  child: const Text('Coba lagi'),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    await widget.api.clearSession();
+                    if (mounted) setState(() => restoreError = null);
+                  },
+                  child: const Text('Masuk dengan akun lain'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     if (widget.api.token != null) {
       return StockAppHome(api: widget.api, onLogout: logout);
     }

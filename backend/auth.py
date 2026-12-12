@@ -103,3 +103,20 @@ class AuthStore:
     def logout(self, token):
         with self.connect() as db:
             db.execute('DELETE FROM sessions WHERE token_hash=?', (hashlib.sha256(token.encode()).hexdigest(),))
+
+    def change_password(self, user_id, password, *, current_password=None, keep_token=None, staff_only=False):
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            user = db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
+            if not user or (staff_only and user['role'] != 'staff'):
+                raise ValueError('Akun staff tidak ditemukan.')
+            if current_password is not None and not self.verify_password(current_password, user['password_hash']):
+                raise ValueError('Password saat ini salah.')
+            self.validate_credentials(user['username'], password)
+            db.execute('UPDATE users SET password_hash=? WHERE id=?', (self.password_hash(password), user_id))
+            db.execute('DELETE FROM login_attempts WHERE user_id=?', (user_id,))
+            if keep_token:
+                token_hash = hashlib.sha256(keep_token.encode()).hexdigest()
+                db.execute('DELETE FROM sessions WHERE user_id=? AND token_hash!=?', (user_id, token_hash))
+            else:
+                db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))

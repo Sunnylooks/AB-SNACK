@@ -27,12 +27,12 @@ Aplikasi tidak membuat akun atau password bawaan. Setelah dependensi dipasang, b
 python backend/create_owner.py
 ```
 
-Masukkan username dan password saat diminta; password tidak ditampilkan di terminal. Username 3-40 karakter (huruf/angka ASCII, titik, garis bawah, strip) dan password minimal 8 karakter. Perintah menolak pembuatan owner pertama lagi bila owner sudah ada. Owner dapat membuat dan menghapus akun staff lewat aplikasi, lalu memberikan password awal secara langsung kepada staff. Fitur ganti atau reset password belum tersedia; owner dapat menghapus dan membuat ulang akun staff jika diperlukan.
+Masukkan username dan password saat diminta; password tidak ditampilkan di terminal. Username 3-40 karakter (huruf/angka ASCII, titik, garis bawah, strip) dan password minimal 8 karakter. Perintah menolak pembuatan owner pertama lagi bila owner sudah ada. Owner dapat membuat, menghapus, dan mengganti password staff lewat aplikasi, lalu memberikan password baru secara langsung kepada staff. Reset mencabut semua sesi staff.
 
-Owner dan staff memiliki akses yang sama ke fitur stok. Hanya owner yang dapat melihat, membuat, dan menghapus akun. Data stok memerlukan token login; token berlaku 12 jam dan dapat dicabut dengan logout. Setelah lima kali password salah, login pada akun tersebut ditunda selama lima menit. Aplikasi belum menyimpan sesi setelah ditutup.
+Owner dan staff memiliki akses yang sama ke fitur stok. Hanya owner yang dapat mengelola akun. Owner mengganti password sendiri dengan password lama; sesi owner lain dicabut. Data stok memerlukan token login; token berlaku 12 jam dan dicabut dengan logout. Token disimpan di secure storage perangkat dan divalidasi ke server saat aplikasi dibuka. Setelah lima kali password salah, login pada akun tersebut ditunda selama lima menit.
 
 ### Railway
 
 Perubahan ini belum otomatis diterapkan pada Railway. Saat akan memasang versi baru, pastikan `AB_SNACK_DB=/data/stock.db` menunjuk ke volume yang benar dan buat cadangan database lebih dahulu. Setelah versi baru berjalan, buat owner menggunakan `python create_owner.py` di shell **service Railway yang sedang berjalan**, dengan volume dan variabel yang sama. `railway ssh` membuka shell service; `railway run` berjalan di komputer lokal dan bukan cara membuat akun pada file SQLite di volume Railway. Jangan masukkan password ke source, variabel frontend, atau chat. Sebelum deployment ini, API versi lama masih tidak memiliki autentikasi; setelah pembaruan, aplikasi lama harus diperbarui karena endpoint stok memerlukan login.
 
-Gunakan HTTPS untuk koneksi jarak jauh dan siapkan backup sebelum pemakaian operasional. Endpoint akun belum menyediakan perubahan atau pemulihan password; jangan gunakan akun bersama.
+Gunakan HTTPS untuk koneksi jarak jauh dan siapkan backup sebelum pemakaian operasional. Jika owner lupa password, belum ada fitur pemulihan otomatis; jangan gunakan akun bersama.

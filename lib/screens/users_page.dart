@@ -29,6 +29,20 @@ class _UsersPageState extends State<UsersPage> {
     if (result == true && mounted) refresh();
   }
 
+  Future<void> changePassword({int? id, required String name}) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PasswordForm(api: widget.api, id: id, name: name),
+      ),
+    );
+    if (changed == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Password berhasil diubah.')),
+      );
+    }
+  }
+
   Future<void> removeStaff(int id, String name) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -96,13 +110,31 @@ class _UsersPageState extends State<UsersPage> {
                     accounts[index]['role'] == 'owner' ? 'Owner' : 'Staff',
                   ),
                   trailing: accounts[index]['role'] == 'staff'
-                      ? IconButton(
-                          tooltip: 'Hapus akun staff',
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () => removeStaff(
-                            accounts[index]['id'],
-                            accounts[index]['username'],
-                          ),
+                      ? PopupMenuButton<String>(
+                          tooltip: 'Pilihan akun',
+                          onSelected: (action) {
+                            if (action == 'password') {
+                              changePassword(
+                                id: accounts[index]['id'],
+                                name: accounts[index]['username'],
+                              );
+                            } else {
+                              removeStaff(
+                                accounts[index]['id'],
+                                accounts[index]['username'],
+                              );
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'password',
+                              child: Text('Ganti password'),
+                            ),
+                            PopupMenuItem(
+                              value: 'hapus',
+                              child: Text('Hapus akun'),
+                            ),
+                          ],
                         )
                       : null,
                 ),
@@ -112,15 +144,149 @@ class _UsersPageState extends State<UsersPage> {
               padding: const EdgeInsets.all(20),
               child: SizedBox(
                 width: double.infinity,
-                child: FilledButton(
-                  onPressed: addStaff,
-                  child: const Text('Tambah akun staff'),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: () => changePassword(
+                          name: widget.api.username ?? 'Owner',
+                        ),
+                        child: const Text('Ganti password owner'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: addStaff,
+                        child: const Text('Tambah akun staff'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ],
         );
       },
+    ),
+  );
+}
+
+class PasswordForm extends StatefulWidget {
+  const PasswordForm({
+    super.key,
+    required this.api,
+    required this.name,
+    this.id,
+  });
+  final InventoryApi api;
+  final String name;
+  final int? id;
+  @override
+  State<PasswordForm> createState() => _PasswordFormState();
+}
+
+class _PasswordFormState extends State<PasswordForm> {
+  final form = GlobalKey<FormState>();
+  final current = TextEditingController();
+  final password = TextEditingController();
+  final confirm = TextEditingController();
+  bool busy = false;
+  String? error;
+
+  @override
+  void dispose() {
+    current.dispose();
+    password.dispose();
+    confirm.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (!form.currentState!.validate()) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await widget.api.request(
+        'PUT',
+        widget.id == null ? '/auth/password' : '/users/${widget.id}/password',
+        {
+          if (widget.id == null) 'current_password': current.text,
+          'password': password.text,
+        },
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Ganti password')),
+    body: SafeArea(
+      child: Form(
+        key: form,
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text('Akun: ${widget.name}'),
+            if (widget.id == null)
+              TextFormField(
+                controller: current,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Password saat ini',
+                ),
+                validator: (v) => v == null || v.isEmpty
+                    ? 'Masukkan password saat ini.'
+                    : null,
+              )
+            else
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text(
+                  'Staff akan keluar dari semua perangkat setelah password diganti.',
+                ),
+              ),
+            TextFormField(
+              controller: password,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password baru'),
+              validator: (v) => v == null || v.length < 8
+                  ? 'Password minimal 8 karakter.'
+                  : null,
+            ),
+            TextFormField(
+              controller: confirm,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Ulangi password baru',
+              ),
+              validator: (v) =>
+                  v != password.text ? 'Password tidak sama.' : null,
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  error!,
+                  style: const TextStyle(color: Color(0xffa51f27)),
+                ),
+              ),
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: busy ? null : save,
+              child: Text(busy ? 'Menyimpan...' : 'Simpan password'),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }

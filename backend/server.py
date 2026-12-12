@@ -71,6 +71,12 @@ class LoginInput(BaseModel):
     username: StrictStr
     password: StrictStr
 
+class PasswordInput(BaseModel):
+    password: StrictStr
+
+class OwnPasswordInput(PasswordInput):
+    current_password: StrictStr
+
 
 def current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
     user = auth.get_user(credentials.credentials) if credentials else None
@@ -93,16 +99,29 @@ async def http_error(request: Request, exc: HTTPException):
 @app.post('/auth/login')
 def login(data: LoginInput):
     if len(data.password.encode('utf-8')) > 256 or len(data.username) > 40:
-        raise HTTPException(status_code=401, detail='Username atau password salah.')
+        raise HTTPException(status_code=401, detail='Username atau password salah. Setelah 5 percobaan gagal, tunggu 5 menit.')
     session = auth.login(data.username, data.password)
     if session is None:
-        raise HTTPException(status_code=401, detail='Username atau password salah.')
+        raise HTTPException(status_code=401, detail='Username atau password salah. Setelah 5 percobaan gagal, tunggu 5 menit.')
     return session
 
 
 @app.post('/auth/logout')
 def logout(credentials: HTTPAuthorizationCredentials = Depends(bearer), user: dict = Depends(current_user)):
     auth.logout(credentials.credentials)
+    return {'ok': True}
+
+
+@app.get('/auth/me')
+def me(user: dict = Depends(current_user)):
+    return user
+
+
+@app.put('/auth/password')
+def change_password(data: OwnPasswordInput, credentials: HTTPAuthorizationCredentials = Depends(bearer), user: dict = Depends(owner_only)):
+    if len(data.current_password.encode('utf-8')) > 256:
+        raise ValueError('Password saat ini salah.')
+    auth.change_password(user['id'], data.password, current_password=data.current_password, keep_token=credentials.credentials)
     return {'ok': True}
 
 
@@ -126,6 +145,12 @@ def delete_staff(user_id: int):
     with connect() as db:
         if not db.execute("DELETE FROM users WHERE id=? AND role='staff'", (user_id,)).rowcount:
             raise HTTPException(status_code=404, detail='Akun staff tidak ditemukan.')
+    return {'ok': True}
+
+
+@app.put('/users/{user_id}/password', dependencies=[Depends(owner_only)])
+def reset_staff_password(user_id: int, data: PasswordInput):
+    auth.change_password(user_id, data.password, staff_only=True)
     return {'ok': True}
 
 

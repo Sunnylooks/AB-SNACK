@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../models/inventory.dart';
 
@@ -10,12 +11,18 @@ class InventoryApi {
     defaultValue: 'http://10.0.2.2:8000',
   );
 
-  InventoryApi({http.Client? client, String? baseUrl})
-    : _client = client ?? http.Client(),
-      _baseUrl = baseUrl ?? base;
+  InventoryApi({
+    http.Client? client,
+    String? baseUrl,
+    FlutterSecureStorage? storage,
+  }) : _client = client ?? http.Client(),
+       _baseUrl = baseUrl ?? base,
+       _storage = storage ?? const FlutterSecureStorage();
 
   final http.Client _client;
   final String _baseUrl;
+  final FlutterSecureStorage _storage;
+  String get _sessionKey => 'ab_snack_session_$_baseUrl';
   String? token;
   String? username;
   String? role;
@@ -29,19 +36,40 @@ class InventoryApi {
     token = result['token'] as String;
     username = result['username'] as String;
     role = result['role'] as String;
+    try {
+      await _storage.write(key: _sessionKey, value: token);
+    } catch (_) {
+      token = username = role = null;
+      throw ApiException('Sesi tidak dapat disimpan di perangkat.');
+    }
   }
 
-  void clearSession() {
+  Future<bool> restoreSession() async {
+    token = await _storage.read(key: _sessionKey);
+    if (token == null) return false;
+    try {
+      final user = await request('GET', '/auth/me');
+      username = user['username'] as String;
+      role = user['role'] as String;
+      return true;
+    } on ApiException {
+      if (token == null) return false;
+      rethrow;
+    }
+  }
+
+  Future<void> clearSession() async {
     token = null;
     username = null;
     role = null;
+    await _storage.delete(key: _sessionKey);
   }
 
   Future<void> logout() async {
     try {
       if (token != null) await request('POST', '/auth/logout');
     } finally {
-      clearSession();
+      await clearSession();
     }
   }
 
@@ -51,10 +79,11 @@ class InventoryApi {
     Map<String, dynamic>? data,
   ]) async {
     try {
+      final requestToken = token;
       final uri = Uri.parse('$_baseUrl$path');
       final headers = {
         'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
+        if (requestToken != null) 'Authorization': 'Bearer $requestToken',
       };
       final response = await (switch (method) {
         'POST' => _client.post(uri, headers: headers, body: jsonEncode(data)),
@@ -65,8 +94,11 @@ class InventoryApi {
       }).timeout(const Duration(seconds: 10));
       final value = jsonDecode(utf8.decode(response.bodyBytes));
       if (response.statusCode >= 400) {
-        if (response.statusCode == 401 && path != '/auth/login') {
-          clearSession();
+        if (response.statusCode == 401 &&
+            path != '/auth/login' &&
+            requestToken != null &&
+            token == requestToken) {
+          await clearSession();
           onUnauthorized?.call();
         }
         throw ApiException(value['error'] ?? 'Permintaan gagal.');
@@ -76,7 +108,9 @@ class InventoryApi {
       rethrow;
     } catch (_) {
       throw ApiException(
-        'Tidak dapat terhubung. Periksa koneksi dan coba lagi.',
+        method == 'GET' || path == '/auth/login'
+            ? 'Tidak dapat terhubung. Periksa koneksi dan coba lagi.'
+            : 'Koneksi terputus. Periksa hasil perubahan sebelum mencoba lagi.',
       );
     }
   }
