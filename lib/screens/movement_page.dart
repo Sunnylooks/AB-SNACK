@@ -4,9 +4,15 @@ import '../models/inventory.dart';
 import '../services/inventory_api.dart';
 
 class MovementPage extends StatefulWidget {
-  const MovementPage({super.key, required this.api, required this.kind});
+  const MovementPage({
+    super.key,
+    required this.api,
+    required this.kind,
+    this.movement,
+  });
   final InventoryApi api;
   final String kind;
+  final Movement? movement;
 
   @override
   State<MovementPage> createState() => _MovementPageState();
@@ -26,6 +32,12 @@ class _MovementPageState extends State<MovementPage> {
   @override
   void initState() {
     super.initState();
+    final movement = widget.movement;
+    if (movement != null) {
+      quantity.text = '${movement.quantity}';
+      note.text = movement.note;
+      day = DateTime.parse(movement.date);
+    }
     load();
   }
 
@@ -39,7 +51,11 @@ class _MovementPageState extends State<MovementPage> {
       if (!mounted) return;
       setState(() {
         products = data;
-        selectedId = data.isEmpty ? null : data.first.id;
+        selectedId = data.isEmpty
+            ? null
+            : data.any((p) => p.id == widget.movement?.productId)
+            ? widget.movement!.productId
+            : data.first.id;
         loading = false;
       });
     } catch (e) {
@@ -63,13 +79,18 @@ class _MovementPageState extends State<MovementPage> {
     if (selectedId == null || !form.currentState!.validate()) return;
     setState(() => saving = true);
     try {
-      await widget.api.request('POST', '/movements', {
-        'product_id': selectedId,
-        'kind': widget.kind,
-        'quantity': int.parse(quantity.text),
-        'date': day.toIso8601String().substring(0, 10),
-        'note': note.text.trim(),
-      });
+      final movement = widget.movement;
+      await widget.api.request(
+        movement == null ? 'POST' : 'PUT',
+        movement == null ? '/movements' : '/movements/${movement.id}',
+        {
+          'product_id': selectedId,
+          'kind': widget.kind,
+          'quantity': int.parse(quantity.text),
+          'date': day.toIso8601String().substring(0, 10),
+          'note': note.text.trim(),
+        },
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Transaksi berhasil disimpan.')),
@@ -94,7 +115,13 @@ class _MovementPageState extends State<MovementPage> {
         : products.firstWhere((p) => p.id == selectedId);
     return Scaffold(
       appBar: AppBar(
-        title: Text(isIncoming ? 'Barang masuk' : 'Barang keluar'),
+        title: Text(
+          widget.movement != null
+              ? 'Ubah transaksi'
+              : isIncoming
+              ? 'Barang masuk'
+              : 'Barang keluar',
+        ),
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
