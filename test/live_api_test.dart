@@ -1,0 +1,82 @@
+import 'dart:io';
+
+import 'package:ab_snack/services/inventory_api.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const runLive = bool.fromEnvironment('RUN_LIVE_API', defaultValue: false);
+const apiUrl = String.fromEnvironment(
+  'API_URL',
+  defaultValue: 'http://127.0.0.1:18135',
+);
+
+void main() {
+  test('alur CRUD stok dengan FastAPI dan database uji', () async {
+    final previous = HttpOverrides.current;
+    HttpOverrides.global = null;
+    try {
+      final api = InventoryApi(baseUrl: apiUrl);
+      expect(
+        await api.products(),
+        isEmpty,
+        reason: 'Gunakan database uji yang kosong.',
+      );
+      await api.request('POST', '/products', {
+        'name': 'Keripik Uji',
+        'unit': 'bungkus',
+        'initial_stock': 10,
+      });
+      var product = (await api.products()).single;
+      await api.request('PUT', '/products/${product.id}', {
+        'name': 'Keripik Uji Baru',
+        'unit': 'bungkus',
+        'initial_stock': 10,
+      });
+      await api.request('POST', '/movements', {
+        'product_id': product.id,
+        'kind': 'in',
+        'quantity': 5,
+        'date': '2026-12-12',
+        'note': 'uji',
+      });
+      await api.request('POST', '/movements', {
+        'product_id': product.id,
+        'kind': 'out',
+        'quantity': 4,
+        'date': '2026-12-12',
+        'note': '',
+      });
+      product = (await api.products()).single;
+      expect(product.name, 'Keripik Uji Baru');
+      expect(product.stock, 11);
+      var movements = await api.movements();
+      final outgoing = movements.firstWhere((item) => item.kind == 'out');
+      await expectLater(
+        api.request('PUT', '/movements/${outgoing.id}', {
+          'product_id': product.id,
+          'kind': 'out',
+          'quantity': 20,
+          'date': '2026-12-12',
+          'note': '',
+        }),
+        throwsA(isA<ApiException>()),
+      );
+      expect((await api.products()).single.stock, 11);
+      await api.request('PUT', '/movements/${outgoing.id}', {
+        'product_id': product.id,
+        'kind': 'out',
+        'quantity': 2,
+        'date': '2026-12-12',
+        'note': '',
+      });
+      expect((await api.products()).single.stock, 13);
+      movements = await api.movements();
+      for (final movement in movements) {
+        await api.request('DELETE', '/movements/${movement.id}');
+      }
+      await api.request('DELETE', '/products/${product.id}');
+      expect(await api.products(), isEmpty);
+    } finally {
+      HttpOverrides.global = previous;
+    }
+  }, skip: !runLive);
+}
