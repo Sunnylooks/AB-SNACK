@@ -16,6 +16,34 @@ class InventoryApi {
 
   final http.Client _client;
   final String _baseUrl;
+  String? token;
+  String? username;
+  String? role;
+  void Function()? onUnauthorized;
+
+  Future<void> login(String name, String password) async {
+    final result = await request('POST', '/auth/login', {
+      'username': name.trim(),
+      'password': password,
+    });
+    token = result['token'] as String;
+    username = result['username'] as String;
+    role = result['role'] as String;
+  }
+
+  void clearSession() {
+    token = null;
+    username = null;
+    role = null;
+  }
+
+  Future<void> logout() async {
+    try {
+      if (token != null) await request('POST', '/auth/logout');
+    } finally {
+      clearSession();
+    }
+  }
 
   Future<dynamic> request(
     String method,
@@ -24,16 +52,23 @@ class InventoryApi {
   ]) async {
     try {
       final uri = Uri.parse('$_baseUrl$path');
-      final headers = {'Content-Type': 'application/json'};
+      final headers = {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      };
       final response = await (switch (method) {
         'POST' => _client.post(uri, headers: headers, body: jsonEncode(data)),
         'PUT' => _client.put(uri, headers: headers, body: jsonEncode(data)),
-        'DELETE' => _client.delete(uri),
-        'GET' => _client.get(uri),
+        'DELETE' => _client.delete(uri, headers: headers),
+        'GET' => _client.get(uri, headers: headers),
         _ => throw ApiException('Metode permintaan tidak didukung.'),
       }).timeout(const Duration(seconds: 10));
       final value = jsonDecode(utf8.decode(response.bodyBytes));
       if (response.statusCode >= 400) {
+        if (response.statusCode == 401 && path != '/auth/login') {
+          clearSession();
+          onUnauthorized?.call();
+        }
         throw ApiException(value['error'] ?? 'Permintaan gagal.');
       }
       return value;

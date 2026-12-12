@@ -4,10 +4,12 @@ import '../models/inventory.dart';
 import '../services/inventory_api.dart';
 import 'movement_page.dart';
 import 'product_page.dart';
+import 'users_page.dart';
 
 class StockAppHome extends StatefulWidget {
-  const StockAppHome({super.key, required this.api});
+  const StockAppHome({super.key, required this.api, this.onLogout});
   final InventoryApi api;
+  final Future<void> Function()? onLogout;
   @override
   State<StockAppHome> createState() => _StockAppHomeState();
 }
@@ -18,6 +20,20 @@ class _StockAppHomeState extends State<StockAppHome> {
   void changed() => setState(() => revision++);
   @override
   Widget build(BuildContext context) => Scaffold(
+    appBar: widget.onLogout == null
+        ? null
+        : AppBar(
+            title: Text(
+              '${widget.api.username} · ${widget.api.role == 'owner' ? 'Owner' : 'Staff'}',
+              style: const TextStyle(fontSize: 16),
+            ),
+            actions: [
+              TextButton(
+                onPressed: widget.onLogout,
+                child: const Text('Keluar'),
+              ),
+            ],
+          ),
     body: SafeArea(
       child: switch (page) {
         0 => DashboardPage(
@@ -26,11 +42,12 @@ class _StockAppHomeState extends State<StockAppHome> {
           onChanged: changed,
         ),
         1 => ProductPage(key: ValueKey('products-$revision'), api: widget.api),
-        _ => HistoryPage(
+        2 => HistoryPage(
           key: ValueKey('history-$revision'),
           api: widget.api,
           onChanged: changed,
         ),
+        _ => UsersPage(api: widget.api),
       },
     ),
     bottomNavigationBar: NavigationBar(
@@ -39,7 +56,7 @@ class _StockAppHomeState extends State<StockAppHome> {
         page = value;
         revision++;
       }),
-      destinations: const [
+      destinations: [
         NavigationDestination(
           icon: Icon(Icons.home_outlined),
           label: 'Beranda',
@@ -48,10 +65,15 @@ class _StockAppHomeState extends State<StockAppHome> {
           icon: Icon(Icons.inventory_2_outlined),
           label: 'Barang',
         ),
-        NavigationDestination(
+        const NavigationDestination(
           icon: Icon(Icons.list_alt_outlined),
           label: 'Riwayat',
         ),
+        if (widget.api.role == 'owner')
+          const NavigationDestination(
+            icon: Icon(Icons.people_outline),
+            label: 'Akun',
+          ),
       ],
     ),
   );
@@ -108,7 +130,9 @@ class _DashboardPageState extends State<DashboardPage> {
                 child: Text('${snapshot.error}', textAlign: TextAlign.center),
               ),
               FilledButton(
-                onPressed: () => setState(() => data = fetch()),
+                onPressed: () => setState(() {
+                  data = fetch();
+                }),
                 child: const Text('Coba lagi'),
               ),
             ],
@@ -244,7 +268,9 @@ class _HistoryPageState extends State<HistoryPage> {
     data = widget.api.movements();
   }
 
-  void refresh() => setState(() => data = widget.api.movements());
+  void refresh() => setState(() {
+    data = widget.api.movements();
+  });
   Future<void> remove(Movement movement) async {
     final confirmed = await showDialog<bool>(
       context: context,

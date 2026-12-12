@@ -15,7 +15,7 @@ python backend/server.py
 
 Database SQLite dibuat di `backend/stock.db`. Biarkan proses API berjalan. Untuk mengganti lokasi database atau port, atur `AB_SNACK_DB` atau `AB_SNACK_PORT` sebelum menjalankan server.
 
-API ini dibuat untuk pengembangan/demo pada jaringan tepercaya: belum memiliki autentikasi, HTTPS, backup otomatis, atau perlindungan akses internet. Jangan publikasikan ke internet atau gunakan untuk data produksi sebelum semua itu disiapkan. Perangkat yang bisa mengakses port API dapat membaca dan mengubah data.
+Versi login ini memerlukan akun owner pertama. Ikuti petunjuk pada `backend/README.md` untuk membuatnya secara interaktif. Server lokal menggunakan HTTP untuk pengembangan; gunakan HTTPS dan siapkan backup sebelum dipakai secara operasional.
 
 ## Menjalankan Flutter
 
@@ -44,7 +44,7 @@ flutter test
 python -m unittest discover -s backend -p 'test_*.py'
 ```
 
-Uji integrasi layanan Flutter terhadap API nyata menggunakan database uji **kosong dan terpisah**. Jalankan server dengan `AB_SNACK_DB` menunjuk ke database uji, kemudian:
+Uji integrasi layanan Flutter terhadap API nyata menggunakan database uji **kosong dan terpisah**. Buat owner uji di database tersebut, jalankan server, lalu isi variabel lingkungan `AB_TEST_USER` dan `AB_TEST_PASSWORD` secara lokal sebelum menjalankan:
 
 ```powershell
 flutter test --dart-define=RUN_LIVE_API=true --dart-define=API_URL=http://127.0.0.1:18135 test/live_api_test.dart

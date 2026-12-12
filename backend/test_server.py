@@ -31,6 +31,9 @@ class HttpApiTests(unittest.TestCase):
         server.DB = os.path.join(self.temp.name, 'api.db')
         self.client = TestClient(server.app)
         self.client.__enter__()
+        server.auth.create_user('owner', 'password-demo-123', 'owner', first_owner=True)
+        login = self.client.post('/auth/login', json={'username': 'owner', 'password': 'password-demo-123'})
+        self.client.headers['Authorization'] = 'Bearer ' + login.json()['token']
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
@@ -58,6 +61,54 @@ class HttpApiTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers['access-control-allow-origin'], '*')
+
+    def test_login_and_roles(self):
+        self.client.headers.pop('Authorization')
+        self.assertEqual(self.client.get('/products').status_code, 401)
+        self.assertEqual(self.client.post('/auth/login', json={'username': 'owner', 'password': 'salah'}).status_code, 401)
+        owner = self.client.post('/auth/login', json={'username': 'owner', 'password': 'password-demo-123'}).json()
+        self.client.headers['Authorization'] = 'Bearer ' + owner['token']
+        self.assertEqual(self.client.post('/users', json={'username': 'staff', 'password': 'password-staff-123'}).status_code, 200)
+        self.assertEqual(self.client.get('/users').status_code, 200)
+        staff = self.client.post('/auth/login', json={'username': 'staff', 'password': 'password-staff-123'}).json()
+        self.assertEqual(staff['role'], 'staff')
+        self.client.headers['Authorization'] = 'Bearer ' + staff['token']
+        self.assertEqual(self.client.get('/users').status_code, 403)
+        self.assertEqual(self.client.post('/users', json={'username': 'xstaff', 'password': 'password-staff-123'}).status_code, 403)
+        self.assertEqual(self.client.post('/products', json={'name': 'Uji', 'unit': 'pcs', 'initial_stock': 1}).status_code, 200)
+        self.assertEqual(self.client.get('/products').status_code, 200)
+        product_id = self.client.get('/products').json()[0]['id']
+        self.assertEqual(self.client.put(f'/products/{product_id}', json={'name': 'Uji Baru', 'unit': 'pcs', 'initial_stock': 2}).status_code, 200)
+        movement = {'product_id': product_id, 'kind': 'out', 'quantity': 1, 'date': '2026-12-12', 'note': ''}
+        self.assertEqual(self.client.post('/movements', json=movement).status_code, 200)
+        movement_id = self.client.get('/movements').json()[0]['id']
+        self.assertEqual(self.client.put(f'/movements/{movement_id}', json=movement).status_code, 200)
+        self.assertEqual(self.client.delete(f'/movements/{movement_id}').status_code, 200)
+        self.assertEqual(self.client.delete(f'/products/{product_id}').status_code, 200)
+        self.assertEqual(self.client.delete('/users/1').status_code, 403)
+        self.assertEqual(self.client.post('/auth/logout').status_code, 200)
+        self.assertEqual(self.client.get('/products').status_code, 401)
+        self.client.headers['Authorization'] = 'Bearer ' + owner['token']
+        staff_id = next(user['id'] for user in self.client.get('/users').json() if user['role'] == 'staff')
+        self.assertEqual(self.client.delete(f'/users/{staff_id}').status_code, 200)
+        self.client.headers['Authorization'] = 'Bearer ' + staff['token']
+        self.assertEqual(self.client.get('/products').status_code, 401)
+
+    def test_failed_login_is_temporarily_limited(self):
+        self.client.headers.pop('Authorization')
+        for _ in range(5):
+            self.assertEqual(self.client.post('/auth/login', json={'username': 'owner', 'password': 'salah'}).status_code, 401)
+        self.assertEqual(self.client.post('/auth/login', json={'username': 'owner', 'password': 'password-demo-123'}).status_code, 401)
+        with server.connect() as db:
+            db.execute('UPDATE login_attempts SET locked_until=1')
+        self.assertEqual(self.client.post('/auth/login', json={'username': 'owner', 'password': 'password-demo-123'}).status_code, 200)
+
+    def test_existing_stock_survives_auth_setup(self):
+        self.assertEqual(self.client.post('/products', json={'name': 'Keripik', 'unit': 'pcs', 'initial_stock': 8}).status_code, 200)
+        server.auth.init()
+        self.assertEqual(self.client.get('/products').json()[0]['stock'], 8)
+        with server.connect() as db:
+            self.assertNotIn('password-demo-123', db.execute('SELECT password_hash FROM users WHERE username=?', ('owner',)).fetchone()[0])
 
     def test_crud_and_stock_guard(self):
         self.assertEqual(self.request('POST', '/products',

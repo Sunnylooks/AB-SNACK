@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'screens/stock_app_home.dart';
+import 'screens/login_page.dart';
 import 'services/inventory_api.dart';
 
 void main() => runApp(const AbSnackApp());
@@ -16,6 +16,6 @@ class AbSnackApp extends StatelessWidget {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xffa51f27)),
       scaffoldBackgroundColor: const Color(0xfff9f8f4),
     ),
-    home: StockAppHome(api: InventoryApi()),
+    home: LoginGate(api: InventoryApi()),
   );
 }

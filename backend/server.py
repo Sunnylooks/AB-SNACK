@@ -1,6 +1,8 @@
 import os, sqlite3
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from auth import AuthStore
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -53,13 +55,79 @@ def validate_movement(d):
 def ensure_stocks(db):
     if any(p['stock'] < 0 for p in products(db)): raise ValueError('Perubahan ini membuat stok menjadi negatif.')
 
+auth = AuthStore(connect)
+bearer = HTTPBearer(auto_error=False)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init()
+    auth.init()
     yield
 
 app = FastAPI(title="AB SNACK API", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+class LoginInput(BaseModel):
+    username: StrictStr
+    password: StrictStr
+
+
+def current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+    user = auth.get_user(credentials.credentials) if credentials else None
+    if user is None:
+        raise HTTPException(status_code=401, detail='Silakan masuk kembali.')
+    return user
+
+
+def owner_only(user: dict = Depends(current_user)):
+    if user['role'] != 'owner':
+        raise HTTPException(status_code=403, detail='Hanya owner yang dapat mengelola akun.')
+    return user
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    return JSONResponse(status_code=exc.status_code, content={'error': exc.detail})
+
+
+@app.post('/auth/login')
+def login(data: LoginInput):
+    if len(data.password.encode('utf-8')) > 256 or len(data.username) > 40:
+        raise HTTPException(status_code=401, detail='Username atau password salah.')
+    session = auth.login(data.username, data.password)
+    if session is None:
+        raise HTTPException(status_code=401, detail='Username atau password salah.')
+    return session
+
+
+@app.post('/auth/logout')
+def logout(credentials: HTTPAuthorizationCredentials = Depends(bearer), user: dict = Depends(current_user)):
+    auth.logout(credentials.credentials)
+    return {'ok': True}
+
+
+@app.get('/users', dependencies=[Depends(owner_only)])
+def list_users():
+    with connect() as db:
+        return [dict(row) for row in db.execute('SELECT id, username, role FROM users ORDER BY username')]
+
+
+@app.post('/users', dependencies=[Depends(owner_only)])
+def create_staff(data: LoginInput):
+    try:
+        auth.create_user(data.username, data.password, 'staff')
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=400, detail='Username sudah digunakan.')
+    return {'ok': True}
+
+
+@app.delete('/users/{user_id}', dependencies=[Depends(owner_only)])
+def delete_staff(user_id: int):
+    with connect() as db:
+        if not db.execute("DELETE FROM users WHERE id=? AND role='staff'", (user_id,)).rowcount:
+            raise HTTPException(status_code=404, detail='Akun staff tidak ditemukan.')
+    return {'ok': True}
+
 
 class ProductInput(BaseModel):
     name: StrictStr
@@ -89,17 +157,17 @@ async def integrity_error(request: Request, exc: sqlite3.IntegrityError):
 def health():
     return {"ok": True}
 
-@app.get("/products")
+@app.get("/products", dependencies=[Depends(current_user)])
 def list_products():
     with connect() as db:
         return products(db)
 
-@app.get("/movements")
+@app.get("/movements", dependencies=[Depends(current_user)])
 def list_movements():
     with connect() as db:
         return movements(db)
 
-@app.post("/products")
+@app.post("/products", dependencies=[Depends(current_user)])
 def create_product(data: ProductInput):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -107,7 +175,7 @@ def create_product(data: ProductInput):
         ensure_stocks(db)
     return {"ok": True}
 
-@app.put("/products/{item_id}")
+@app.put("/products/{item_id}", dependencies=[Depends(current_user)])
 def update_product(item_id: int, data: ProductInput):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -116,7 +184,7 @@ def update_product(item_id: int, data: ProductInput):
         ensure_stocks(db)
     return {"ok": True}
 
-@app.delete("/products/{item_id}")
+@app.delete("/products/{item_id}", dependencies=[Depends(current_user)])
 def delete_product(item_id: int):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -126,7 +194,7 @@ def delete_product(item_id: int):
             raise ValueError("Barang tidak ditemukan.")
     return {"ok": True}
 
-@app.post("/movements")
+@app.post("/movements", dependencies=[Depends(current_user)])
 def create_movement(data: MovementInput):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -134,7 +202,7 @@ def create_movement(data: MovementInput):
         ensure_stocks(db)
     return {"ok": True}
 
-@app.put("/movements/{item_id}")
+@app.put("/movements/{item_id}", dependencies=[Depends(current_user)])
 def update_movement(item_id: int, data: MovementInput):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -143,7 +211,7 @@ def update_movement(item_id: int, data: MovementInput):
         ensure_stocks(db)
     return {"ok": True}
 
-@app.delete("/movements/{item_id}")
+@app.delete("/movements/{item_id}", dependencies=[Depends(current_user)])
 def delete_movement(item_id: int):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")

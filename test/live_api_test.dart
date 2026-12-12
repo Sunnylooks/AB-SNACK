@@ -15,6 +15,14 @@ void main() {
     HttpOverrides.global = null;
     try {
       final api = InventoryApi(baseUrl: apiUrl);
+      final username = Platform.environment['AB_TEST_USER'];
+      final password = Platform.environment['AB_TEST_PASSWORD'];
+      if (username == null || password == null) {
+        throw StateError(
+          'Siapkan AB_TEST_USER dan AB_TEST_PASSWORD untuk database uji.',
+        );
+      }
+      await api.login(username, password);
       expect(
         await api.products(),
         isEmpty,
