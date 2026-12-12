@@ -26,33 +26,38 @@ class StockTests(unittest.TestCase):
 
 class HttpApiTests(unittest.TestCase):
     def setUp(self):
-        from threading import Thread
+        from fastapi.testclient import TestClient
         self.temp = tempfile.TemporaryDirectory()
         server.DB = os.path.join(self.temp.name, 'api.db')
-        server.init()
-        self.http = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
-        self.thread = Thread(target=self.http.serve_forever, daemon=True)
-        self.thread.start()
-        self.base = f'http://127.0.0.1:{self.http.server_port}'
+        self.client = TestClient(server.app)
+        self.client.__enter__()
 
     def tearDown(self):
-        self.http.shutdown()
-        self.http.server_close()
-        self.thread.join()
+        self.client.__exit__(None, None, None)
         self.temp.cleanup()
 
     def request(self, method, path, data=None):
-        import json
-        from urllib.request import Request, urlopen
-        from urllib.error import HTTPError
-        payload = None if data is None else json.dumps(data).encode('utf-8')
-        req = Request(self.base + path, data=payload, method=method,
-                      headers={'Content-Type': 'application/json'})
-        try:
-            with urlopen(req, timeout=5) as response:
-                return response.status, json.load(response)
-        except HTTPError as error:
-            return error.code, json.load(error)
+        response = self.client.request(method, path, json=data)
+        return response.status_code, response.json()
+
+    def test_validation_and_api_docs(self):
+        self.assertEqual(self.request('GET', '/health'), (200, {'ok': True}))
+        self.assertEqual(self.request('GET', '/openapi.json')[0], 200)
+        for payload in [
+            {'name': ' ', 'unit': 'pcs', 'initial_stock': 1},
+            {'name': 'Keripik', 'unit': 'pcs', 'initial_stock': True},
+            {'name': 'Keripik', 'unit': 'pcs', 'initial_stock': -1},
+        ]:
+            status, result = self.request('POST', '/products', payload)
+            self.assertEqual(status, 400)
+            self.assertIn('error', result)
+        response = self.client.options('/products', headers={
+            'Origin': 'http://localhost:19091',
+            'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'content-type',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers['access-control-allow-origin'], '*')
 
     def test_crud_and_stock_guard(self):
         self.assertEqual(self.request('POST', '/products',

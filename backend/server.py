@@ -1,5 +1,10 @@
-import json, os, sqlite3
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os, sqlite3
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, StrictInt, StrictStr
 from datetime import date
 
 DB = os.environ.get('AB_SNACK_DB', os.path.join(os.path.dirname(__file__), 'stock.db'))
@@ -48,43 +53,105 @@ def validate_movement(d):
 def ensure_stocks(db):
     if any(p['stock'] < 0 for p in products(db)): raise ValueError('Perubahan ini membuat stok menjadi negatif.')
 
-class Handler(BaseHTTPRequestHandler):
-    def respond(self, code, data):
-        body=json.dumps(data, ensure_ascii=False).encode()
-        self.send_response(code); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Access-Control-Allow-Origin','*'); self.send_header('Access-Control-Allow-Headers','Content-Type'); self.send_header('Access-Control-Allow-Methods','GET, POST, PUT, DELETE, OPTIONS'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
-    def do_OPTIONS(self): self.respond(200,{})
-    def do_GET(self):
-        with connect() as db:
-            if self.path=='/products': self.respond(200,products(db))
-            elif self.path=='/movements': self.respond(200,movements(db))
-            elif self.path=='/health': self.respond(200,{'ok':True})
-            else: self.respond(404,{'error':'Data tidak ditemukan.'})
-    def do_POST(self): self.mutate('POST')
-    def do_PUT(self): self.mutate('PUT')
-    def do_DELETE(self): self.mutate('DELETE')
-    def mutate(self, method):
-        try:
-            parts=self.path.strip('/').split('/'); resource=parts[0]; item_id=int(parts[1]) if len(parts)==2 else None
-            if resource not in ('products','movements') or (method=='POST' and item_id is not None) or (method!='POST' and item_id is None): raise ValueError('Permintaan tidak valid.')
-            data=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))) or b'{}') if method!='DELETE' else {}
-            with connect() as db:
-                db.execute('BEGIN IMMEDIATE')
-                if resource=='products':
-                    if method=='POST': db.execute('INSERT INTO products(name,unit,initial_stock) VALUES(?,?,?)',validate_product(data))
-                    elif method=='PUT':
-                        if not db.execute('UPDATE products SET name=?,unit=?,initial_stock=? WHERE id=?',(*validate_product(data),item_id)).rowcount: raise ValueError('Barang tidak ditemukan.')
-                    else:
-                        if db.execute('SELECT 1 FROM movements WHERE product_id=?',(item_id,)).fetchone(): raise ValueError('Barang memiliki riwayat dan tidak dapat dihapus.')
-                        if not db.execute('DELETE FROM products WHERE id=?',(item_id,)).rowcount: raise ValueError('Barang tidak ditemukan.')
-                else:
-                    if method=='POST': db.execute('INSERT INTO movements(product_id,kind,quantity,date,note) VALUES(?,?,?,?,?)',validate_movement(data))
-                    elif method=='PUT':
-                        if not db.execute('UPDATE movements SET product_id=?,kind=?,quantity=?,date=?,note=? WHERE id=?',(*validate_movement(data),item_id)).rowcount: raise ValueError('Transaksi tidak ditemukan.')
-                    elif not db.execute('DELETE FROM movements WHERE id=?',(item_id,)).rowcount: raise ValueError('Transaksi tidak ditemukan.')
-                ensure_stocks(db)
-            self.respond(200,{'ok':True})
-        except (ValueError, sqlite3.IntegrityError, json.JSONDecodeError) as e: self.respond(400,{'error': 'Nama barang sudah digunakan atau data terkait tidak ditemukan.' if isinstance(e,sqlite3.IntegrityError) else str(e)})
-        except Exception as e: print(e); self.respond(500,{'error':'Terjadi kesalahan pada server.'})
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init()
+    yield
 
-if __name__=='__main__':
-    init(); port=int(os.environ.get('AB_SNACK_PORT','8000')); print(f'AB SNACK API berjalan di port {port}',flush=True); ThreadingHTTPServer(('0.0.0.0',port),Handler).serve_forever()
+app = FastAPI(title="AB SNACK API", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+class ProductInput(BaseModel):
+    name: StrictStr
+    unit: StrictStr
+    initial_stock: StrictInt
+
+class MovementInput(BaseModel):
+    product_id: StrictInt
+    kind: StrictStr
+    quantity: StrictInt
+    date: StrictStr
+    note: StrictStr = ""
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    return JSONResponse(status_code=400, content={"error": "Data yang dikirim tidak valid."})
+
+@app.exception_handler(ValueError)
+async def invalid_value(request: Request, exc: ValueError):
+    return JSONResponse(status_code=400, content={"error": str(exc)})
+
+@app.exception_handler(sqlite3.IntegrityError)
+async def integrity_error(request: Request, exc: sqlite3.IntegrityError):
+    return JSONResponse(status_code=400, content={"error": "Nama barang sudah digunakan atau data terkait tidak ditemukan."})
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+@app.get("/products")
+def list_products():
+    with connect() as db:
+        return products(db)
+
+@app.get("/movements")
+def list_movements():
+    with connect() as db:
+        return movements(db)
+
+@app.post("/products")
+def create_product(data: ProductInput):
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT INTO products(name,unit,initial_stock) VALUES(?,?,?)", validate_product(data.model_dump()))
+        ensure_stocks(db)
+    return {"ok": True}
+
+@app.put("/products/{item_id}")
+def update_product(item_id: int, data: ProductInput):
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("UPDATE products SET name=?,unit=?,initial_stock=? WHERE id=?", (*validate_product(data.model_dump()), item_id)).rowcount:
+            raise ValueError("Barang tidak ditemukan.")
+        ensure_stocks(db)
+    return {"ok": True}
+
+@app.delete("/products/{item_id}")
+def delete_product(item_id: int):
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM movements WHERE product_id=?", (item_id,)).fetchone():
+            raise ValueError("Barang memiliki riwayat dan tidak dapat dihapus.")
+        if not db.execute("DELETE FROM products WHERE id=?", (item_id,)).rowcount:
+            raise ValueError("Barang tidak ditemukan.")
+    return {"ok": True}
+
+@app.post("/movements")
+def create_movement(data: MovementInput):
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT INTO movements(product_id,kind,quantity,date,note) VALUES(?,?,?,?,?)", validate_movement(data.model_dump()))
+        ensure_stocks(db)
+    return {"ok": True}
+
+@app.put("/movements/{item_id}")
+def update_movement(item_id: int, data: MovementInput):
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("UPDATE movements SET product_id=?,kind=?,quantity=?,date=?,note=? WHERE id=?", (*validate_movement(data.model_dump()), item_id)).rowcount:
+            raise ValueError("Transaksi tidak ditemukan.")
+        ensure_stocks(db)
+    return {"ok": True}
+
+@app.delete("/movements/{item_id}")
+def delete_movement(item_id: int):
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("DELETE FROM movements WHERE id=?", (item_id,)).rowcount:
+            raise ValueError("Transaksi tidak ditemukan.")
+        ensure_stocks(db)
+    return {"ok": True}
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("AB_SNACK_PORT", "8000")))
