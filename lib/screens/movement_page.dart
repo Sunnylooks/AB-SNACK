@@ -1,0 +1,215 @@
+import 'package:flutter/material.dart';
+
+import '../models/inventory.dart';
+import '../services/inventory_api.dart';
+
+class MovementPage extends StatefulWidget {
+  const MovementPage({super.key, required this.api, required this.kind});
+  final InventoryApi api;
+  final String kind;
+
+  @override
+  State<MovementPage> createState() => _MovementPageState();
+}
+
+class _MovementPageState extends State<MovementPage> {
+  final form = GlobalKey<FormState>();
+  final quantity = TextEditingController();
+  final note = TextEditingController();
+  List<Product> products = [];
+  int? selectedId;
+  DateTime day = DateTime.now();
+  String? error;
+  bool loading = true;
+  bool saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final data = await widget.api.products();
+      if (!mounted) return;
+      setState(() {
+        products = data;
+        selectedId = data.isEmpty ? null : data.first.id;
+        loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = e.toString();
+          loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    quantity.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (selectedId == null || !form.currentState!.validate()) return;
+    setState(() => saving = true);
+    try {
+      await widget.api.request('POST', '/movements', {
+        'product_id': selectedId,
+        'kind': widget.kind,
+        'quantity': int.parse(quantity.text),
+        'date': day.toIso8601String().substring(0, 10),
+        'note': note.text.trim(),
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Transaksi berhasil disimpan.')),
+      );
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.clearSnackBars();
+        messenger.showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isIncoming = widget.kind == 'in';
+    final Product? selected = selectedId == null
+        ? null
+        : products.firstWhere((p) => p.id == selectedId);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(isIncoming ? 'Barang masuk' : 'Barang keluar'),
+      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : error != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(error!, textAlign: TextAlign.center),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: load,
+                      child: const Text('Coba lagi'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : products.isEmpty
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Belum ada barang. Tambahkan barang terlebih dahulu.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          : SafeArea(
+              child: Form(
+                key: form,
+                child: ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    DropdownButtonFormField<int>(
+                      initialValue: selectedId,
+                      decoration: const InputDecoration(
+                        labelText: 'Pilih barang',
+                      ),
+                      items: products
+                          .map(
+                            (p) => DropdownMenuItem(
+                              value: p.id,
+                              child: Text(
+                                p.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: saving
+                          ? null
+                          : (value) => setState(() => selectedId = value),
+                    ),
+                    const SizedBox(height: 16),
+                    Text('Stok tersedia: ${selected!.stock} ${selected.unit}'),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: quantity,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: isIncoming
+                            ? 'Jumlah masuk'
+                            : 'Jumlah keluar',
+                        suffixText: selected.unit,
+                      ),
+                      validator: (value) {
+                        final n = int.tryParse(value ?? '');
+                        return n == null || n <= 0
+                            ? 'Masukkan jumlah lebih dari nol.'
+                            : null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Tanggal'),
+                      subtitle: Text(day.toIso8601String().substring(0, 10)),
+                      trailing: const Icon(
+                        Icons.calendar_today_outlined,
+                        size: 20,
+                      ),
+                      onTap: saving
+                          ? null
+                          : () async {
+                              final result = await showDatePicker(
+                                context: context,
+                                initialDate: day,
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime(2100),
+                              );
+                              if (result != null && mounted) {
+                                setState(() => day = result);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: note,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Catatan (opsional)',
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    FilledButton(
+                      onPressed: saving ? null : save,
+                      child: Text(saving ? 'Menyimpan...' : 'Simpan transaksi'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+}

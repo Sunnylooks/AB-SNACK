@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';
 import '../services/inventory_api.dart';
+import 'movement_page.dart';
 
 class ProductPage extends StatefulWidget {
   const ProductPage({super.key, required this.api});
@@ -89,6 +90,15 @@ class _ProductPageState extends State<ProductPage> {
             .showSnackBar(SnackBar(content: Text(e.toString())));
       }
     }
+  }
+
+  Future<void> openMovement(String kind) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => MovementPage(api: widget.api, kind: kind),
+      ),
+    );
+    if (changed == true && mounted) await refresh();
   }
 
   void showDetails(Product product) {
@@ -200,6 +210,26 @@ class _ProductPageState extends State<ProductPage> {
                             );
                           },
                         ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => openMovement('in'),
+                          child: const Text('Barang masuk'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => openMovement('out'),
+                          child: const Text('Barang keluar'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 Padding(
                   padding: const EdgeInsets.all(20),
