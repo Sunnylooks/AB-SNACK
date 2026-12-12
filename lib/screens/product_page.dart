@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/inventory.dart';
 import '../services/inventory_api.dart';
 import 'movement_page.dart';
+import 'initial_cost_page.dart';
 
 class ProductPage extends StatefulWidget {
   const ProductPage({super.key, required this.api});
@@ -117,7 +118,28 @@ class _ProductPageState extends State<ProductPage> {
               ),
               const SizedBox(height: 8),
               Text('Stok tersedia: ${product.stock} ${product.unit}'),
+              Text(
+                product.costInitialized
+                    ? 'Modal rata-rata: ${rupiah(product.averageCost ?? 0)} / ${product.unit}'
+                    : 'Modal awal belum diisi',
+              ),
               const SizedBox(height: 12),
+              if (!product.costInitialized)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Isi modal awal'),
+                  onTap: () async {
+                    Navigator.pop(sheetContext);
+                    final changed = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            InitialCostPage(api: widget.api, product: product),
+                      ),
+                    );
+                    if (changed == true && mounted) await refresh();
+                  },
+                ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Ubah barang'),
@@ -257,7 +279,7 @@ class ProductEditor extends StatefulWidget {
 
 class _ProductEditorState extends State<ProductEditor> {
   final form = GlobalKey<FormState>();
-  late final TextEditingController name, unit, initial;
+  late final TextEditingController name, unit, initial, initialCost;
   bool saving = false;
 
   @override
@@ -268,6 +290,7 @@ class _ProductEditorState extends State<ProductEditor> {
     initial = TextEditingController(
       text: '${widget.product?.initialStock ?? 0}',
     );
+    initialCost = TextEditingController();
   }
 
   @override
@@ -275,6 +298,7 @@ class _ProductEditorState extends State<ProductEditor> {
     name.dispose();
     unit.dispose();
     initial.dispose();
+    initialCost.dispose();
     super.dispose();
   }
 
@@ -290,6 +314,8 @@ class _ProductEditorState extends State<ProductEditor> {
           'name': name.text.trim(),
           'unit': unit.text.trim(),
           'initial_stock': int.parse(initial.text),
+          if (product == null)
+            'initial_cost': int.tryParse(initialCost.text) ?? 0,
         },
       );
       if (!mounted) return;
@@ -328,6 +354,7 @@ class _ProductEditorState extends State<ProductEditor> {
             const SizedBox(height: 16),
             TextFormField(
               controller: unit,
+              readOnly: widget.product?.costInitialized == true,
               decoration: const InputDecoration(
                 labelText: 'Satuan',
                 hintText: 'Contoh: bungkus',
@@ -339,6 +366,7 @@ class _ProductEditorState extends State<ProductEditor> {
             const SizedBox(height: 16),
             TextFormField(
               controller: initial,
+              readOnly: widget.product?.costInitialized == true,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
                 labelText: 'Stok awal',
@@ -351,6 +379,27 @@ class _ProductEditorState extends State<ProductEditor> {
                     : null;
               },
             ),
+            if (widget.product == null) ...[
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: initialCost,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Modal awal per satuan (Rp)',
+                  helperText: 'Wajib jika stok awal lebih dari 0.',
+                ),
+                validator: (value) {
+                  final n = int.tryParse(value ?? '');
+                  if ((int.tryParse(initial.text) ?? 0) == 0 &&
+                      (value == null || value.isEmpty)) {
+                    return null;
+                  }
+                  return n == null || n < 0 || n > 1000000000
+                      ? 'Masukkan harga dalam rupiah bulat.'
+                      : null;
+                },
+              ),
+            ],
             const SizedBox(height: 24),
             FilledButton(
               onPressed: saving ? null : save,

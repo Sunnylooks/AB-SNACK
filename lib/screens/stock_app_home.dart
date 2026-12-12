@@ -5,6 +5,7 @@ import '../services/inventory_api.dart';
 import 'movement_page.dart';
 import 'product_page.dart';
 import 'users_page.dart';
+import 'summary_page.dart';
 
 class StockAppHome extends StatefulWidget {
   const StockAppHome({super.key, required this.api, this.onLogout});
@@ -186,6 +187,16 @@ class _DashboardPageState extends State<DashboardPage> {
           ),
           const SizedBox(height: 16),
           Text('Transaksi hari ini: $incoming masuk · $outgoing keluar'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => SummaryPage(api: widget.api)),
+              ),
+              child: const Text('Lihat ringkasan penjualan'),
+            ),
+          ),
           const SizedBox(height: 20),
           Row(
             children: [
@@ -324,37 +335,60 @@ class _HistoryPageState extends State<HistoryPage> {
               Text(
                 '${movement.kind == 'in' ? 'Barang masuk' : 'Barang keluar'} · ${movement.quantity} ${movement.unit} · ${movement.date}',
               ),
+              if (movement.costed) ...[
+                Text(
+                  'Jenis: ${switch (movement.reason) {
+                    'purchase' => 'Pembelian',
+                    'sale' => 'Terjual',
+                    'damaged' => 'Rusak / kedaluwarsa',
+                    _ => 'Lainnya',
+                  }}',
+                ),
+                if (movement.total != null)
+                  Text(
+                    'Harga: ${rupiah(movement.unitPrice ?? 0)} / ${movement.unit} · Total: ${rupiah(movement.total!)}',
+                  ),
+                if (movement.hpp != null)
+                  Text(
+                    'HPP: ${rupiah(movement.hpp!)} · Laba kotor: ${rupiah(movement.profit!)}',
+                  ),
+              ] else
+                const Text(
+                  'Transaksi lama tidak memiliki data harga dan tidak termasuk ringkasan.',
+                ),
               if (movement.note.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(movement.note),
                 ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Ubah transaksi'),
-                onTap: () async {
-                  Navigator.pop(sheet);
-                  final changed = await Navigator.push<bool>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => MovementPage(
-                        api: widget.api,
-                        kind: movement.kind,
-                        movement: movement,
+              if (movement.costed)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Ubah transaksi'),
+                  onTap: () async {
+                    Navigator.pop(sheet);
+                    final changed = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => MovementPage(
+                          api: widget.api,
+                          kind: movement.kind,
+                          movement: movement,
+                        ),
                       ),
-                    ),
-                  );
-                  if (changed == true && mounted) widget.onChanged();
-                },
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Hapus transaksi'),
-                onTap: () {
-                  Navigator.pop(sheet);
-                  remove(movement);
-                },
-              ),
+                    );
+                    if (changed == true && mounted) widget.onChanged();
+                  },
+                ),
+              if (movement.costed)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Hapus transaksi'),
+                  onTap: () {
+                    Navigator.pop(sheet);
+                    remove(movement);
+                  },
+                ),
             ],
           ),
         ),

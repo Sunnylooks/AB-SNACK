@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:ab_snack/services/inventory_api.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 const runLive = bool.fromEnvironment('RUN_LIVE_API', defaultValue: false);
 const apiUrl = String.fromEnvironment(
@@ -10,7 +11,10 @@ const apiUrl = String.fromEnvironment(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('alur CRUD stok dengan FastAPI dan database uji', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final today = DateTime.now().toIso8601String().substring(0, 10);
     final previous = HttpOverrides.current;
     HttpOverrides.global = null;
     try {
@@ -32,6 +36,7 @@ void main() {
         'name': 'Keripik Uji',
         'unit': 'bungkus',
         'initial_stock': 10,
+        'initial_cost': 3000,
       });
       var product = (await api.products()).single;
       await api.request('PUT', '/products/${product.id}', {
@@ -43,14 +48,18 @@ void main() {
         'product_id': product.id,
         'kind': 'in',
         'quantity': 5,
-        'date': '2026-12-12',
+        'date': today,
+        'unit_price': 4000,
+        'reason': 'purchase',
         'note': 'uji',
       });
       await api.request('POST', '/movements', {
         'product_id': product.id,
         'kind': 'out',
         'quantity': 4,
-        'date': '2026-12-12',
+        'date': today,
+        'unit_price': 5000,
+        'reason': 'sale',
         'note': '',
       });
       product = (await api.products()).single;
@@ -63,7 +72,9 @@ void main() {
           'product_id': product.id,
           'kind': 'out',
           'quantity': 20,
-          'date': '2026-12-12',
+          'date': today,
+          'unit_price': 5000,
+          'reason': 'sale',
           'note': '',
         }),
         throwsA(isA<ApiException>()),
@@ -73,7 +84,9 @@ void main() {
         'product_id': product.id,
         'kind': 'out',
         'quantity': 2,
-        'date': '2026-12-12',
+        'date': today,
+        'unit_price': 5000,
+        'reason': 'sale',
         'note': '',
       });
       expect((await api.products()).single.stock, 13);

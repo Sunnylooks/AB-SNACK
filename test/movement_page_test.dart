@@ -24,6 +24,8 @@ void main() {
                   'unit': 'bungkus',
                   'initial_stock': 10,
                   'stock': stock,
+                  'cost_initialized': true,
+                  'average_cost': 3000,
                 },
               ]),
               200,
@@ -52,24 +54,60 @@ void main() {
         find.widgetWithText(TextFormField, 'Jumlah masuk'),
         '5',
       );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Harga beli per satuan (Rp)'),
+        '3000',
+      );
+      await tester.ensureVisible(find.text('Simpan transaksi'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Simpan transaksi'));
       await tester.pumpAndSettle();
       expect(stock, 15);
       expect(find.text('15'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Barang keluar'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Jumlah keluar'),
         '16',
       );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Harga jual per satuan (Rp)'),
+        '5000',
+      );
+      await tester.scrollUntilVisible(
+        find.text('Simpan transaksi'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Simpan transaksi'));
       await tester.pumpAndSettle();
       expect(find.text('Stok tidak cukup.'), findsOneWidget);
       expect(stock, 15);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Jumlah keluar'),
         '4',
       );
+      await tester.scrollUntilVisible(
+        find.text('Simpan transaksi'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Simpan transaksi'));
       await tester.pumpAndSettle();
       expect(stock, 11);

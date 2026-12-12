@@ -22,6 +22,10 @@ void main() {
           'note': 'Pemasok',
           'name': 'Keripik',
           'unit': 'pcs',
+          'reason': 'purchase',
+          'unit_price': 3000,
+          'total': 15000,
+          'costed': true,
         },
         {
           'id': 2,
@@ -32,6 +36,12 @@ void main() {
           'note': '',
           'name': 'Keripik',
           'unit': 'pcs',
+          'reason': 'sale',
+          'unit_price': 5000,
+          'total': 10000,
+          'hpp': 6000,
+          'profit': 4000,
+          'costed': true,
         },
       ];
       final api = InventoryApi(
@@ -46,6 +56,8 @@ void main() {
                   'unit': 'pcs',
                   'initial_stock': 10,
                   'stock': 13,
+                  'cost_initialized': true,
+                  'average_cost': 3000,
                 },
               ]),
               200,
@@ -89,6 +101,8 @@ void main() {
         find.widgetWithText(TextFormField, 'Jumlah masuk'),
         '7',
       );
+      await tester.ensureVisible(find.text('Simpan transaksi'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Simpan transaksi'));
       await tester.pumpAndSettle();
       expect(movements[0]['quantity'], 7);

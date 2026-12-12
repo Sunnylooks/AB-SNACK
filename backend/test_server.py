@@ -75,11 +75,11 @@ class HttpApiTests(unittest.TestCase):
         self.client.headers['Authorization'] = 'Bearer ' + staff['token']
         self.assertEqual(self.client.get('/users').status_code, 403)
         self.assertEqual(self.client.post('/users', json={'username': 'xstaff', 'password': 'password-staff-123'}).status_code, 403)
-        self.assertEqual(self.client.post('/products', json={'name': 'Uji', 'unit': 'pcs', 'initial_stock': 1}).status_code, 200)
+        self.assertEqual(self.client.post('/products', json={'name': 'Uji', 'unit': 'pcs', 'initial_stock': 1, 'initial_cost': 3000}).status_code, 200)
         self.assertEqual(self.client.get('/products').status_code, 200)
         product_id = self.client.get('/products').json()[0]['id']
-        self.assertEqual(self.client.put(f'/products/{product_id}', json={'name': 'Uji Baru', 'unit': 'pcs', 'initial_stock': 2}).status_code, 200)
-        movement = {'product_id': product_id, 'kind': 'out', 'quantity': 1, 'date': '2026-12-12', 'note': ''}
+        self.assertEqual(self.client.put(f'/products/{product_id}', json={'name': 'Uji Baru', 'unit': 'pcs', 'initial_stock': 1}).status_code, 200)
+        movement = {'product_id': product_id, 'kind': 'out', 'quantity': 1, 'date': server.today(), 'note': '', 'unit_price': 5000, 'reason': 'sale'}
         self.assertEqual(self.client.post('/movements', json=movement).status_code, 200)
         movement_id = self.client.get('/movements').json()[0]['id']
         self.assertEqual(self.client.put(f'/movements/{movement_id}', json=movement).status_code, 200)
@@ -128,7 +128,7 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(self.client.post('/auth/login', json={'username': 'staff', 'password': 'password-baru-staff'}).status_code, 200)
 
     def test_existing_stock_survives_auth_setup(self):
-        self.assertEqual(self.client.post('/products', json={'name': 'Keripik', 'unit': 'pcs', 'initial_stock': 8}).status_code, 200)
+        self.assertEqual(self.client.post('/products', json={'name': 'Keripik', 'unit': 'pcs', 'initial_stock': 8, 'initial_cost': 3000}).status_code, 200)
         server.auth.init()
         self.assertEqual(self.client.get('/products').json()[0]['stock'], 8)
         with server.connect() as db:
@@ -136,11 +136,11 @@ class HttpApiTests(unittest.TestCase):
 
     def test_crud_and_stock_guard(self):
         self.assertEqual(self.request('POST', '/products',
-            {'name': 'Keripik', 'unit': 'bungkus', 'initial_stock': 10})[0], 200)
+            {'name': 'Keripik', 'unit': 'bungkus', 'initial_stock': 10, 'initial_cost': 3000})[0], 200)
         product = self.request('GET', '/products')[1][0]
         product_id = product['id']
         movement = {'product_id': product_id, 'kind': 'out', 'quantity': 4,
-                    'date': '2026-12-12', 'note': 'uji'}
+                    'date': server.today(), 'note': 'uji', 'unit_price': 5000, 'reason': 'sale'}
         self.assertEqual(self.request('POST', '/movements', movement)[0], 200)
         self.assertEqual(self.request('GET', '/products')[1][0]['stock'], 6)
         movement_id = self.request('GET', '/movements')[1][0]['id']

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';
 import '../services/inventory_api.dart';
+import 'initial_cost_page.dart';
 
 class MovementPage extends StatefulWidget {
   const MovementPage({
@@ -22,6 +23,8 @@ class _MovementPageState extends State<MovementPage> {
   final form = GlobalKey<FormState>();
   final quantity = TextEditingController();
   final note = TextEditingController();
+  final price = TextEditingController();
+  String reason = 'sale';
   List<Product> products = [];
   int? selectedId;
   DateTime day = DateTime.now();
@@ -36,6 +39,8 @@ class _MovementPageState extends State<MovementPage> {
     if (movement != null) {
       quantity.text = '${movement.quantity}';
       note.text = movement.note;
+      price.text = movement.unitPrice?.toString() ?? '';
+      reason = movement.reason ?? 'sale';
       day = DateTime.parse(movement.date);
     }
     load();
@@ -53,6 +58,8 @@ class _MovementPageState extends State<MovementPage> {
         products = data;
         selectedId = data.isEmpty
             ? null
+            : data.any((p) => p.id == selectedId)
+            ? selectedId
             : data.any((p) => p.id == widget.movement?.productId)
             ? widget.movement!.productId
             : data.first.id;
@@ -72,6 +79,7 @@ class _MovementPageState extends State<MovementPage> {
   void dispose() {
     quantity.dispose();
     note.dispose();
+    price.dispose();
     super.dispose();
   }
 
@@ -89,6 +97,10 @@ class _MovementPageState extends State<MovementPage> {
           'quantity': int.parse(quantity.text),
           'date': day.toIso8601String().substring(0, 10),
           'note': note.text.trim(),
+          'reason': widget.kind == 'in' ? 'purchase' : reason,
+          'unit_price': widget.kind == 'in' || reason == 'sale'
+              ? int.parse(price.text)
+              : 0,
         },
       );
       if (!mounted) return;
@@ -176,13 +188,40 @@ class _MovementPageState extends State<MovementPage> {
                           .toList(),
                       onChanged: saving
                           ? null
+                          : widget.movement != null
+                          ? null
                           : (value) => setState(() => selectedId = value),
                     ),
                     const SizedBox(height: 16),
                     Text('Stok tersedia: ${selected!.stock} ${selected.unit}'),
+                    if (!selected.costInitialized) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Isi modal awal barang sebelum mencatat transaksi baru.',
+                      ),
+                      OutlinedButton(
+                        onPressed: () async {
+                          final changed = await Navigator.push<bool>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => InitialCostPage(
+                                api: widget.api,
+                                product: selected,
+                              ),
+                            ),
+                          );
+                          if (changed == true && mounted) await load();
+                        },
+                        child: const Text('Isi modal awal'),
+                      ),
+                    ] else
+                      Text(
+                        'Modal rata-rata: ${rupiah(selected.averageCost ?? 0)} / ${selected.unit}',
+                      ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: quantity,
+                      onChanged: (_) => setState(() {}),
                       keyboardType: TextInputType.number,
                       decoration: InputDecoration(
                         labelText: isIncoming
@@ -197,6 +236,56 @@ class _MovementPageState extends State<MovementPage> {
                             : null;
                       },
                     ),
+                    if (!isIncoming) ...[
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        initialValue: reason,
+                        decoration: const InputDecoration(
+                          labelText: 'Alasan barang keluar',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'sale',
+                            child: Text('Terjual'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'damaged',
+                            child: Text('Rusak / kedaluwarsa'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'other',
+                            child: Text('Lainnya'),
+                          ),
+                        ],
+                        onChanged: saving
+                            ? null
+                            : (value) => setState(() => reason = value!),
+                      ),
+                    ],
+                    if (isIncoming || reason == 'sale') ...[
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: price,
+                        onChanged: (_) => setState(() {}),
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: isIncoming
+                              ? 'Harga beli per satuan (Rp)'
+                              : 'Harga jual per satuan (Rp)',
+                        ),
+                        validator: (value) {
+                          final n = int.tryParse(value ?? '');
+                          return n == null || n < 0 || n > 1000000000
+                              ? 'Masukkan harga dalam rupiah bulat.'
+                              : null;
+                        },
+                      ),
+                      if (int.tryParse(quantity.text) != null &&
+                          int.tryParse(price.text) != null)
+                        Text(
+                          'Total: ${rupiah(int.parse(quantity.text) * int.parse(price.text))}',
+                        ),
+                    ],
                     const SizedBox(height: 16),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -230,7 +319,9 @@ class _MovementPageState extends State<MovementPage> {
                     ),
                     const SizedBox(height: 24),
                     FilledButton(
-                      onPressed: saving ? null : save,
+                      onPressed: saving || !selected.costInitialized
+                          ? null
+                          : save,
                       child: Text(saving ? 'Menyimpan...' : 'Simpan transaksi'),
                     ),
                   ],

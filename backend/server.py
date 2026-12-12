@@ -8,6 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictInt, StrictStr
 from datetime import date
+from datetime import datetime, timedelta, timezone
+from inventory_cost import init_cost_schema, replay, validate_price, validate_date
 
 DB = os.environ.get('AB_SNACK_DB', os.path.join(os.path.dirname(__file__), 'stock.db'))
 
@@ -28,12 +30,26 @@ def init():
     with connect() as db:
         db.executescript('''CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, unit TEXT NOT NULL, initial_stock INTEGER NOT NULL CHECK(initial_stock>=0));
         CREATE TABLE IF NOT EXISTS movements(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id), kind TEXT NOT NULL CHECK(kind IN ('in','out')), quantity INTEGER NOT NULL CHECK(quantity>0), date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');''')
+        init_cost_schema(db)
 
 def products(db):
-    return [dict(r) for r in db.execute('''SELECT p.*, p.initial_stock + COALESCE(SUM(CASE WHEN m.kind='in' THEN m.quantity ELSE -m.quantity END),0) stock FROM products p LEFT JOIN movements m ON m.product_id=p.id GROUP BY p.id ORDER BY p.name''')]
+    result = [dict(r) for r in db.execute('''SELECT p.*, p.initial_stock + COALESCE(SUM(CASE WHEN m.kind='in' THEN m.quantity ELSE -m.quantity END),0) stock FROM products p LEFT JOIN movements m ON m.product_id=p.id GROUP BY p.id ORDER BY p.name''')]
+    for product in result:
+        cost, _ = replay(db, product['id'])
+        product['average_cost'] = cost['average_cost'] if cost is not None else None
+        product['cost_initialized'] = cost is not None
+    return result
 
 def movements(db):
-    return [dict(r) for r in db.execute('''SELECT m.*,p.name,p.unit FROM movements m JOIN products p ON p.id=m.product_id ORDER BY m.date DESC,m.id DESC''')]
+    result = [dict(r) for r in db.execute('''SELECT m.*,p.name,p.unit FROM movements m JOIN products p ON p.id=m.product_id ORDER BY m.date DESC,m.id DESC''')]
+    costs = {}
+    for product_id in {row['product_id'] for row in result}:
+        _, priced = replay(db, product_id)
+        costs.update(priced)
+    for row in result:
+        row.update(costs.get(row['id'], {'total': None, 'hpp': None, 'profit': None}))
+        row['costed'] = row['id'] in costs
+    return result
 
 def positive(v, allow_zero=False):
     if isinstance(v, bool) or not isinstance(v, int) or v < (0 if allow_zero else 1): raise ValueError('Jumlah harus berupa bilangan bulat yang valid.')
@@ -158,6 +174,7 @@ class ProductInput(BaseModel):
     name: StrictStr
     unit: StrictStr
     initial_stock: StrictInt
+    initial_cost: StrictInt | None = None
 
 class MovementInput(BaseModel):
     product_id: StrictInt
@@ -165,6 +182,44 @@ class MovementInput(BaseModel):
     quantity: StrictInt
     date: StrictStr
     note: StrictStr = ""
+    unit_price: StrictInt | None = None
+    reason: StrictStr | None = None
+
+class InitialCostInput(BaseModel):
+    unit_cost: StrictInt
+    expected_stock: StrictInt
+
+def today():
+    return datetime.now(timezone(timedelta(hours=7))).date().isoformat()
+
+def set_baseline(db, product_id, stock, unit_cost):
+    anchor = db.execute('SELECT COALESCE(MAX(id),0) FROM movements WHERE product_id=?', (product_id,)).fetchone()[0]
+    db.execute('INSERT INTO cost_baselines VALUES(?,?,?,?,?)', (product_id, anchor, stock, validate_price(unit_cost), today()))
+
+def movement_values(data):
+    values = validate_movement(data.model_dump())
+    validate_date(values[3])
+    valid_reason = ('purchase',) if data.kind == 'in' else ('sale', 'damaged', 'other')
+    if data.reason not in valid_reason:
+        raise ValueError('Pilih alasan transaksi yang sesuai.')
+    if data.reason in ('purchase', 'sale'):
+        price = validate_price(data.unit_price)
+    else:
+        price = 0
+    return (*values, price, data.reason)
+
+def editable_movement(db, item_id):
+    row = db.execute('''SELECT m.*,b.anchor_id FROM movements m LEFT JOIN cost_baselines b
+                         ON b.product_id=m.product_id WHERE m.id=?''', (item_id,)).fetchone()
+    if not row:
+        raise ValueError('Transaksi tidak ditemukan.')
+    if row['anchor_id'] is not None and item_id <= row['anchor_id']:
+        raise ValueError('Transaksi lama tidak dapat diubah setelah modal awal ditetapkan.')
+    return row
+
+def require_baseline(db, product_id):
+    if not db.execute('SELECT 1 FROM cost_baselines WHERE product_id=?', (product_id,)).fetchone():
+        raise ValueError('Isi modal awal barang terlebih dahulu.')
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request: Request, exc: RequestValidationError):
@@ -192,11 +247,43 @@ def list_movements():
     with connect() as db:
         return movements(db)
 
+@app.get('/summary', dependencies=[Depends(current_user)])
+def summary(start: str, end: str):
+    validate_date(start); validate_date(end)
+    if start > end:
+        raise ValueError('Tanggal awal harus sebelum tanggal akhir.')
+    with connect() as db:
+        rows = [r for r in movements(db) if start <= r['date'] <= end]
+        return {
+            'purchases': sum(r['total'] for r in rows if r['reason'] == 'purchase' and r['costed']),
+            'sales': sum(r['total'] for r in rows if r['reason'] == 'sale' and r['costed']),
+            'hpp': sum(r['hpp'] for r in rows if r['reason'] == 'sale' and r['costed']),
+            'profit': sum(r['profit'] for r in rows if r['reason'] == 'sale' and r['costed']),
+            'unpriced_count': sum(1 for r in rows if not r['costed']),
+        }
+
+@app.post('/products/{item_id}/initial-cost', dependencies=[Depends(current_user)])
+def initialize_cost(item_id: int, data: InitialCostInput):
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        product = next((p for p in products(db) if p['id'] == item_id), None)
+        if product is None:
+            raise ValueError('Barang tidak ditemukan.')
+        if product['cost_initialized']:
+            raise ValueError('Modal awal barang sudah ditetapkan.')
+        if product['stock'] != data.expected_stock:
+            raise ValueError('Stok telah berubah. Buka kembali barang untuk memeriksa stok terbaru.')
+        set_baseline(db, item_id, product['stock'], data.unit_cost)
+    return {'ok': True}
+
 @app.post("/products", dependencies=[Depends(current_user)])
 def create_product(data: ProductInput):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute("INSERT INTO products(name,unit,initial_stock) VALUES(?,?,?)", validate_product(data.model_dump()))
+        if data.initial_stock > 0:
+            validate_price(data.initial_cost)
+        cursor = db.execute("INSERT INTO products(name,unit,initial_stock) VALUES(?,?,?)", validate_product(data.model_dump()))
+        set_baseline(db, cursor.lastrowid, data.initial_stock, data.initial_cost or 0)
         ensure_stocks(db)
     return {"ok": True}
 
@@ -204,6 +291,11 @@ def create_product(data: ProductInput):
 def update_product(item_id: int, data: ProductInput):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
+        original = db.execute('SELECT initial_stock,unit FROM products WHERE id=?', (item_id,)).fetchone()
+        if original and original['initial_stock'] != data.initial_stock and db.execute('SELECT 1 FROM cost_baselines WHERE product_id=?', (item_id,)).fetchone():
+            raise ValueError('Stok awal tidak dapat diubah setelah modal awal ditetapkan. Gunakan transaksi stok.')
+        if original and original['unit'] != data.unit.strip() and db.execute('SELECT 1 FROM cost_baselines WHERE product_id=?', (item_id,)).fetchone():
+            raise ValueError('Satuan tidak dapat diubah setelah modal awal ditetapkan.')
         if not db.execute("UPDATE products SET name=?,unit=?,initial_stock=? WHERE id=?", (*validate_product(data.model_dump()), item_id)).rowcount:
             raise ValueError("Barang tidak ditemukan.")
         ensure_stocks(db)
@@ -223,7 +315,8 @@ def delete_product(item_id: int):
 def create_movement(data: MovementInput):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute("INSERT INTO movements(product_id,kind,quantity,date,note) VALUES(?,?,?,?,?)", validate_movement(data.model_dump()))
+        require_baseline(db, data.product_id)
+        db.execute("INSERT INTO movements(product_id,kind,quantity,date,note,unit_price,reason) VALUES(?,?,?,?,?,?,?)", movement_values(data))
         ensure_stocks(db)
     return {"ok": True}
 
@@ -231,8 +324,11 @@ def create_movement(data: MovementInput):
 def update_movement(item_id: int, data: MovementInput):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute("UPDATE movements SET product_id=?,kind=?,quantity=?,date=?,note=? WHERE id=?", (*validate_movement(data.model_dump()), item_id)).rowcount:
-            raise ValueError("Transaksi tidak ditemukan.")
+        original = editable_movement(db, item_id)
+        if original['product_id'] != data.product_id:
+            raise ValueError('Barang pada transaksi tidak dapat diganti; hapus lalu buat transaksi baru.')
+        require_baseline(db, data.product_id)
+        db.execute("UPDATE movements SET product_id=?,kind=?,quantity=?,date=?,note=?,unit_price=?,reason=? WHERE id=?", (*movement_values(data), item_id))
         ensure_stocks(db)
     return {"ok": True}
 
@@ -240,8 +336,8 @@ def update_movement(item_id: int, data: MovementInput):
 def delete_movement(item_id: int):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute("DELETE FROM movements WHERE id=?", (item_id,)).rowcount:
-            raise ValueError("Transaksi tidak ditemukan.")
+        editable_movement(db, item_id)
+        db.execute("DELETE FROM movements WHERE id=?", (item_id,))
         ensure_stocks(db)
     return {"ok": True}
 

@@ -13,6 +13,8 @@ Server berjalan pada port `8000` dan membuat `backend/stock.db` saat pertama dij
 
 Endpoint: `GET /health`, `GET` dan `POST /products`, `PUT` dan `DELETE /products/{id}`, serta `GET` dan `POST /movements`, `PUT` dan `DELETE /movements/{id}`. Daftar produk memuat jumlah `stock` hasil perhitungan. Rincian atribut dan aturan tersedia di [rancangan database](../docs/rancangan-database.md).
 
+`POST /products/{id}/initial-cost` menyimpan modal awal berdasarkan stok saat ini, dengan `expected_stock` agar perubahan stok bersamaan tidak terlewat. `GET /summary?start=YYYY-MM-DD&end=YYYY-MM-DD` menampilkan nilai pembelian, penjualan, HPP, laba kotor, dan jumlah transaksi lama tanpa harga. Migrasi hanya menambah tabel dan kolom nullable; siapkan cadangan database sebelum deployment. Lihat aturan HPP dan keterbatasannya di README utama.
+
 Jalankan pemeriksaan setelah memasang dependensi:
 
 ```powershell

@@ -47,6 +47,11 @@ void main() {
       find.widgetWithText(TextFormField, 'Stok awal'),
       '3',
     );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Modal awal per satuan (Rp)'),
+      '3000',
+    );
+    await tester.ensureVisible(find.text('Simpan barang'));
     await tester.tap(find.text('Simpan barang'));
     await tester.pumpAndSettle();
     expect(find.text('Keripik'), findsOneWidget);

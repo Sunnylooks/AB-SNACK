@@ -1,0 +1,71 @@
+"""HPP rata-rata berjalan tanpa mengubah riwayat sebelum modal awal dicatat."""
+from datetime import date
+from decimal import Decimal, ROUND_HALF_UP
+
+
+def rupiah(value):
+    return int(value.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+
+
+def init_cost_schema(db):
+    columns = {row['name'] for row in db.execute('PRAGMA table_info(movements)')}
+    if 'unit_price' not in columns:
+        db.execute('ALTER TABLE movements ADD COLUMN unit_price INTEGER')
+    if 'reason' not in columns:
+        db.execute('ALTER TABLE movements ADD COLUMN reason TEXT')
+    db.execute('''CREATE TABLE IF NOT EXISTS cost_baselines (
+        product_id INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+        anchor_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
+        unit_cost INTEGER NOT NULL, start_date TEXT NOT NULL
+    )''')
+
+
+def replay(db, product_id):
+    base = db.execute('SELECT * FROM cost_baselines WHERE product_id=?', (product_id,)).fetchone()
+    if base is None:
+        return None, {}
+    quantity = base['quantity']
+    value = Decimal(quantity) * base['unit_cost']
+    results = {}
+    rows = db.execute('SELECT * FROM movements WHERE product_id=? AND id>? ORDER BY date,id',
+                      (product_id, base['anchor_id']))
+    for row in rows:
+        if row['date'] < base['start_date']:
+            raise ValueError('Tanggal transaksi tidak boleh sebelum tanggal modal awal.')
+        if row['unit_price'] is None or row['reason'] is None:
+            raise ValueError('Transaksi setelah modal awal harus memiliki harga dan alasan.')
+        amount = row['quantity'] * row['unit_price']
+        cost = None
+        if row['kind'] == 'in':
+            quantity += row['quantity']
+            value += amount
+        else:
+            if row['quantity'] > quantity:
+                raise ValueError('Perubahan membuat stok negatif pada urutan tanggal transaksi.')
+            cost_value = value * Decimal(row['quantity']) / Decimal(quantity)
+            quantity -= row['quantity']
+            value -= cost_value
+            cost = rupiah(cost_value)
+            if quantity == 0:
+                value = Decimal(0)
+        results[row['id']] = {
+            'total': amount if row['reason'] in ('purchase', 'sale') else None,
+            'hpp': cost if row['reason'] == 'sale' else None,
+            'profit': amount - cost if row['reason'] == 'sale' else None,
+        }
+    return {'quantity': quantity, 'average_cost': rupiah(value / quantity) if quantity else 0}, results
+
+
+def validate_price(price):
+    if isinstance(price, bool) or not isinstance(price, int) or not 0 <= price <= 1_000_000_000:
+        raise ValueError('Harga harus berupa rupiah bulat antara 0 dan 1.000.000.000.')
+    return price
+
+
+def validate_date(value):
+    try:
+        if len(value) != 10 or date.fromisoformat(value).isoformat() != value:
+            raise ValueError()
+    except (ValueError, TypeError):
+        raise ValueError('Tanggal tidak valid.')
+    return value

@@ -36,6 +36,14 @@ Ganti alamat contoh dengan IP yang sebenarnya dan pastikan firewall mengizinkan 
 
 Stok dihitung dari stok awal ditambah transaksi masuk dikurangi transaksi keluar. Perubahan dan penghapusan transaksi yang membuat saldo stok negatif ditolak oleh API dalam transaksi database. Barang yang memiliki riwayat tidak dapat dihapus. Perubahan stok awal juga diperiksa terhadap saldo yang ada.
 
+## Harga dan HPP
+
+Isi modal rata-rata per satuan untuk stok barang lama sebelum mencatat transaksi baru. Stok saat itu menjadi modal awal mulai tanggal pengisian (waktu Jakarta); riwayat sebelumnya tetap disimpan tanpa harga dan tidak dihitung pada ringkasan. Transaksi setelahnya tidak dapat bertanggal sebelum modal awal. Barang baru dengan stok awal perlu harga modal, sedangkan stok awal nol tidak memerlukannya.
+
+Barang masuk mencatat harga beli. Barang keluar dibedakan menjadi penjualan, rusak/kedaluwarsa, dan lainnya; hanya penjualan mencatat harga jual dan dihitung sebagai omzet. HPP memakai rata-rata berjalan berdasarkan urutan tanggal lalu ID transaksi pada tanggal yang sama. Mengubah atau menghapus transaksi menghitung ulang transaksi setelahnya, dan ditolak jika membuat stok negatif dalam urutan tersebut. HPP setiap penjualan dibulatkan ke rupiah terdekat; laba kotor = penjualan - HPP. Ringkasan menampilkan jumlah transaksi lama yang tidak memiliki harga dan tidak menghitung biaya operasional atau kerugian barang rusak.
+
+Setelah modal awal ditetapkan, transaksi lama, satuan, dan stok awal tidak dapat diubah agar nilai modal dan riwayat tetap konsisten. Periksa kembali jumlah stok dan modal sebelum konfirmasi. Pengguna perlu mencatat barang dengan satuan yang konsisten; konversi satuan dan pembayaran belum tersedia. Nilai pembelian/penjualan bukan otomatis uang yang telah dibayar/diterima.
+
 ## Pemeriksaan
 
 ```powershell
