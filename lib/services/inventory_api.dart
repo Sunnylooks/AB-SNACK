@@ -5,7 +5,25 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../models/inventory.dart';
 
+const branches = {
+  'prambanan': 'Jl. Prambanan',
+  'borobudur': 'Borobudur',
+  'taman-cibodas': 'Taman Cibodas',
+};
+
 class InventoryApi {
+  String branch = 'prambanan';
+  String get branchName => branches[branch]!;
+
+  void loadUser(dynamic user) {
+    if (!branches.containsKey(user['branch'])) {
+      throw ApiException('Server belum mendukung cabang. Perbarui backend.');
+    }
+    branch = user['branch'] as String;
+    username = user['username'] as String;
+    role = user['role'] as String;
+  }
+
   static const base = String.fromEnvironment(
     'API_URL',
     defaultValue: 'http://10.0.2.2:8000',
@@ -33,9 +51,8 @@ class InventoryApi {
       'username': name.trim(),
       'password': password,
     });
+    loadUser(result);
     token = result['token'] as String;
-    username = result['username'] as String;
-    role = result['role'] as String;
     try {
       await _storage.write(key: _sessionKey, value: token);
     } catch (_) {
@@ -49,8 +66,7 @@ class InventoryApi {
     if (token == null) return false;
     try {
       final user = await request('GET', '/auth/me');
-      username = user['username'] as String;
-      role = user['role'] as String;
+      loadUser(user);
       return true;
     } on ApiException {
       if (token == null) return false;
@@ -83,6 +99,7 @@ class InventoryApi {
       final uri = Uri.parse('$_baseUrl$path');
       final headers = {
         'Content-Type': 'application/json',
+        'X-Branch': branch,
         if (requestToken != null) 'Authorization': 'Bearer $requestToken',
       };
       final response = await (switch (method) {

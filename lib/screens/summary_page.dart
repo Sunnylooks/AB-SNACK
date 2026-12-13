@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';
 import '../services/inventory_api.dart';
+import 'branch_widgets.dart';
 
 class SummaryPage extends StatefulWidget {
   const SummaryPage({super.key, required this.api});
@@ -30,7 +31,7 @@ class _SummaryPageState extends State<SummaryPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Ringkasan penjualan')),
+    appBar: AppBar(title: BranchTitle('Ringkasan penjualan', widget.api)),
     body: ListView(
       padding: const EdgeInsets.all(20),
       children: [

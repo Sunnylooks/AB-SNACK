@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';
 import '../services/inventory_api.dart';
+import 'branch_widgets.dart';
 
 class InitialCostPage extends StatefulWidget {
   const InitialCostPage({super.key, required this.api, required this.product});
@@ -68,7 +69,7 @@ class _InitialCostPageState extends State<InitialCostPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Modal awal barang')),
+    appBar: AppBar(title: BranchTitle('Modal awal barang', widget.api)),
     body: SafeArea(
       child: Form(
         key: form,

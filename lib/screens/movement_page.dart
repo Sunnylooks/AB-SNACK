@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';
 import '../services/inventory_api.dart';
+import 'branch_widgets.dart';
 import 'initial_cost_page.dart';
 
 class MovementPage extends StatefulWidget {
@@ -127,12 +128,13 @@ class _MovementPageState extends State<MovementPage> {
         : products.firstWhere((p) => p.id == selectedId);
     return Scaffold(
       appBar: AppBar(
-        title: Text(
+        title: BranchTitle(
           widget.movement != null
               ? 'Ubah transaksi'
               : isIncoming
               ? 'Barang masuk'
               : 'Barang keluar',
+          widget.api,
         ),
       ),
       body: loading

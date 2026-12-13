@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';
 import '../services/inventory_api.dart';
+import 'branch_widgets.dart';
 import 'movement_page.dart';
 import 'product_page.dart';
 import 'users_page.dart';
@@ -24,9 +25,35 @@ class _StockAppHomeState extends State<StockAppHome> {
     appBar: widget.onLogout == null
         ? null
         : AppBar(
-            title: Text(
-              '${widget.api.username} · ${widget.api.role == 'owner' ? 'Owner' : 'Staff'}',
-              style: const TextStyle(fontSize: 16),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${widget.api.username} · ${widget.api.role == 'owner' ? 'Owner' : 'Staff'}',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+                if (widget.api.role == 'owner')
+                  DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      isDense: true,
+                      isExpanded: true,
+                      value: widget.api.branch,
+                      items: branchOptions,
+                      onChanged: (value) {
+                        if (value == null || value == widget.api.branch) return;
+                        setState(() {
+                          widget.api.branch = value;
+                          revision++;
+                        });
+                      },
+                    ),
+                  )
+                else
+                  Text(
+                    widget.api.branchName,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+              ],
             ),
             actions: [
               TextButton(

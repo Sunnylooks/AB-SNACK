@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/inventory_api.dart';
+import 'branch_widgets.dart';
 
 class UsersPage extends StatefulWidget {
   const UsersPage({super.key, required this.api});
@@ -40,6 +41,41 @@ class _UsersPageState extends State<UsersPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Password berhasil diubah.')),
       );
+    }
+  }
+
+  Future<void> moveStaff(Map account) async {
+    final branch = await showDialog<String>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: Text('Pindahkan ${account['username']}'),
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+            child: Text(
+              'Pilih cabang baru. Staff harus login kembali. Riwayat tetap di cabang asal.',
+            ),
+          ),
+          for (final entry in branches.entries)
+            if (entry.key != account['branch'])
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialog, entry.key),
+                child: Text(entry.value),
+              ),
+        ],
+      ),
+    );
+    if (branch == null || !mounted) return;
+    try {
+      await widget.api.request('PUT', '/users/${account['id']}/branch', {
+        'branch': branch,
+      });
+      if (mounted) refresh();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
     }
   }
 
@@ -107,13 +143,17 @@ class _UsersPageState extends State<UsersPage> {
                 itemBuilder: (_, index) => ListTile(
                   title: Text(accounts[index]['username']),
                   subtitle: Text(
-                    accounts[index]['role'] == 'owner' ? 'Owner' : 'Staff',
+                    accounts[index]['role'] == 'owner'
+                        ? 'Owner'
+                        : 'Staff · ${branches[accounts[index]['branch']]}',
                   ),
                   trailing: accounts[index]['role'] == 'staff'
                       ? PopupMenuButton<String>(
                           tooltip: 'Pilihan akun',
                           onSelected: (action) {
-                            if (action == 'password') {
+                            if (action == 'branch') {
+                              moveStaff(accounts[index]);
+                            } else if (action == 'password') {
                               changePassword(
                                 id: accounts[index]['id'],
                                 name: accounts[index]['username'],
@@ -126,6 +166,10 @@ class _UsersPageState extends State<UsersPage> {
                             }
                           },
                           itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'branch',
+                              child: Text('Pindah cabang'),
+                            ),
                             PopupMenuItem(
                               value: 'password',
                               child: Text('Ganti password'),
@@ -302,6 +346,7 @@ class _StaffFormState extends State<StaffForm> {
   final form = GlobalKey<FormState>();
   final username = TextEditingController();
   final password = TextEditingController();
+  late String branch = widget.api.branch;
   bool busy = false;
   String? error;
   @override
@@ -319,6 +364,7 @@ class _StaffFormState extends State<StaffForm> {
     });
     try {
       await widget.api.request('POST', '/users', {
+        'branch': branch,
         'username': username.text.trim(),
         'password': password.text,
       });
@@ -358,6 +404,13 @@ class _StaffFormState extends State<StaffForm> {
               validator: (v) => v == null || v.length < 8
                   ? 'Password minimal 8 karakter.'
                   : null,
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              initialValue: branch,
+              decoration: const InputDecoration(labelText: 'Cabang staff'),
+              items: branchOptions,
+              onChanged: busy ? null : (value) => branch = value!,
             ),
             if (error != null)
               Padding(

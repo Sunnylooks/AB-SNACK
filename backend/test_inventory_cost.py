@@ -22,7 +22,7 @@ class CostTests(unittest.TestCase):
                 INSERT INTO movements VALUES(1,1,'in',5,'2020-01-01','lama');
             ''')
         db.close()
-        self.client = TestClient(server.app)
+        self.client = TestClient(server.app, headers={'X-Branch': 'prambanan'})
         self.client.__enter__()
         server.auth.create_user('owner', 'password-demo-123', 'owner', first_owner=True)
         token = self.client.post('/auth/login', json={'username': 'owner', 'password': 'password-demo-123'}).json()['token']
@@ -33,10 +33,38 @@ class CostTests(unittest.TestCase):
         gc.collect()
         self.temp.cleanup()
 
+    def test_upgrade_priced_stock_and_staff(self):
+        server.DB = os.path.join(self.temp.name, 'priced.db')
+        with server.connect() as db:
+            db.executescript("""
+                CREATE TABLE products(id INTEGER PRIMARY KEY, name TEXT UNIQUE, unit TEXT, initial_stock INTEGER);
+                CREATE TABLE movements(id INTEGER PRIMARY KEY, product_id INTEGER REFERENCES products(id), kind TEXT, quantity INTEGER, date TEXT, note TEXT);
+            """)
+            server.init_cost_schema(db)
+            db.executescript("""
+                INSERT INTO products VALUES(2,'Bakpia','pcs',10);
+                INSERT INTO cost_baselines VALUES(2,0,10,2000,'2020-01-01');
+                INSERT INTO movements VALUES(2,2,'out',2,'2020-01-02','',5000,'sale');
+                CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT UNIQUE, password_hash TEXT, role TEXT);
+                INSERT INTO users VALUES(1,'lama','unused','staff');
+            """)
+        for _ in range(2):
+            server.init()
+            server.auth.init()
+        with server.connect() as db:
+            product = server.products(db, 'prambanan')[0]
+            self.assertEqual((product['stock'], product['average_cost']), (8, 2000))
+            self.assertEqual(server.movements(db, 'prambanan')[0]['profit'], 6000)
+            self.assertEqual(db.execute('SELECT branch FROM users').fetchone()[0], 'prambanan')
+            self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+
     def test_legacy_data_average_cost_and_history_safety(self):
         server.init()  # Migrasi aman untuk database yang sudah pernah diperbarui.
         product = self.client.get('/products').json()[0]
         self.assertEqual((product['stock'], product['cost_initialized']), (20, False))
+        self.assertEqual(product['branch'], 'prambanan')
+        self.assertEqual(self.client.post('/products/1/initial-cost', headers={'X-Branch':'borobudur'},
+                                         json={'unit_cost': 3000, 'expected_stock': 20}).status_code, 400)
         old = self.client.get('/movements').json()[0]
         self.assertEqual((old['note'], old['unit_price'], old['costed']), ('lama', None, False))
         self.assertEqual(self.client.post('/products/1/initial-cost', json={'unit_cost': 3000, 'expected_stock': 19}).status_code, 400)

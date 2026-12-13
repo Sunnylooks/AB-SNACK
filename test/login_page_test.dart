@@ -24,7 +24,10 @@ void main() {
         if (request.url.path == '/auth/me') {
           return expired
               ? http.Response('{"error":"Sesi berakhir"}', 401)
-              : http.Response('{"username":"owner","role":"owner"}', 200);
+              : http.Response(
+                  '{"username":"owner","role":"owner","branch":"prambanan"}',
+                  200,
+                );
         }
         return http.Response('[]', 200);
       }),
@@ -57,7 +60,10 @@ void main() {
       client: MockClient((request) async {
         if (!online) throw http.ClientException('offline');
         if (request.url.path == '/auth/me') {
-          return http.Response('{"username":"owner","role":"owner"}', 200);
+          return http.Response(
+            '{"username":"owner","role":"owner","branch":"prambanan"}',
+            200,
+          );
         }
         return http.Response('[]', 200);
       }),
@@ -133,11 +139,31 @@ void main() {
                 'token': 'test-token',
                 'username': 'uji',
                 'role': role,
+                'branch': 'borobudur',
               }),
               200,
             );
           }
           expect(request.headers['authorization'], 'Bearer test-token');
+          if (request.url.path == '/movements' &&
+              request.headers['x-branch'] == 'taman-cibodas') {
+            final today = DateTime.now().toIso8601String().substring(0, 10);
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 1,
+                  'product_id': 1,
+                  'name': 'Keripik',
+                  'unit': 'pcs',
+                  'quantity': 1,
+                  'date': today,
+                  'kind': 'in',
+                  'note': '',
+                },
+              ]),
+              200,
+            );
+          }
           if (request.url.path == '/auth/logout') {
             return http.Response('{"ok":true}', 200);
           }
@@ -161,6 +187,20 @@ void main() {
         find.text('Akun'),
         role == 'owner' ? findsOneWidget : findsNothing,
       );
+      expect(find.text('Borobudur'), findsOneWidget);
+      if (role == 'owner') {
+        await tester.tap(find.text('Borobudur'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Taman Cibodas').last);
+        await tester.pumpAndSettle();
+        expect(api.branch, 'taman-cibodas');
+        expect(
+          find.text('Transaksi hari ini: 1 masuk · 0 keluar'),
+          findsOneWidget,
+        );
+      } else {
+        expect(find.byType(DropdownButton<String>), findsNothing);
+      }
       await tester.tap(find.text('Keluar'));
       await tester.pumpAndSettle();
       expect(find.text('Masuk'), findsOneWidget);
@@ -177,6 +217,7 @@ void main() {
               'token': 'token',
               'username': 'owner',
               'role': 'owner',
+              'branch': 'prambanan',
             }),
             200,
           );
@@ -212,8 +253,13 @@ void main() {
       find.widgetWithText(TextFormField, 'Password awal'),
       'staffpass123',
     );
+    await tester.tap(find.text('Jl. Prambanan').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Borobudur').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Simpan akun'));
     await tester.pumpAndSettle();
+    expect(submitted?['branch'], 'borobudur');
     expect(submitted?['username'], 'staff1');
     expect(submitted?['password'], 'staffpass123');
   });
@@ -229,6 +275,7 @@ void main() {
               'token': 'token',
               'username': 'owner',
               'role': 'owner',
+              'branch': 'prambanan',
             }),
             200,
           );

@@ -13,7 +13,7 @@ Server berjalan pada port `8000` dan membuat `backend/stock.db` saat pertama dij
 
 Endpoint: `GET /health`, `GET` dan `POST /products`, `PUT` dan `DELETE /products/{id}`, serta `GET` dan `POST /movements`, `PUT` dan `DELETE /movements/{id}`. Daftar produk memuat jumlah `stock` hasil perhitungan. Rincian atribut dan aturan tersedia di [rancangan database](../docs/rancangan-database.md).
 
-`POST /products/{id}/initial-cost` menyimpan modal awal berdasarkan stok saat ini, dengan `expected_stock` agar perubahan stok bersamaan tidak terlewat. `GET /summary?start=YYYY-MM-DD&end=YYYY-MM-DD` menampilkan nilai pembelian, penjualan, HPP, laba kotor, dan jumlah transaksi lama tanpa harga. Migrasi hanya menambah tabel dan kolom nullable; siapkan cadangan database sebelum deployment. Lihat aturan HPP dan keterbatasannya di README utama.
+`POST /products/{id}/initial-cost` menyimpan modal awal berdasarkan stok saat ini, dengan `expected_stock` agar perubahan stok bersamaan tidak terlewat. `GET /summary?start=YYYY-MM-DD&end=YYYY-MM-DD` menampilkan nilai pembelian, penjualan, HPP, laba kotor, dan jumlah transaksi lama tanpa harga. Siapkan cadangan database sebelum deployment. Lihat aturan HPP dan keterbatasannya di README utama.
 
 Jalankan pemeriksaan setelah memasang dependensi:
 
@@ -31,7 +31,15 @@ python backend/create_owner.py
 
 Masukkan username dan password saat diminta; password tidak ditampilkan di terminal. Username 3-40 karakter (huruf/angka ASCII, titik, garis bawah, strip) dan password minimal 8 karakter. Perintah menolak pembuatan owner pertama lagi bila owner sudah ada. Owner dapat membuat, menghapus, dan mengganti password staff lewat aplikasi, lalu memberikan password baru secara langsung kepada staff. Reset mencabut semua sesi staff.
 
-Owner dan staff memiliki akses yang sama ke fitur stok. Hanya owner yang dapat mengelola akun. Owner mengganti password sendiri dengan password lama; sesi owner lain dicabut. Data stok memerlukan token login; token berlaku 12 jam dan dicabut dengan logout. Token disimpan di secure storage perangkat dan divalidasi ke server saat aplikasi dibuka. Setelah lima kali password salah, login pada akun tersebut ditunda selama lima menit.
+## Cabang
+
+Kirim header `X-Branch` bernilai `prambanan`, `borobudur`, atau `taman-cibodas` untuk semua endpoint barang, transaksi, dan ringkasan. Login dan `GET /auth/me` mengembalikan `branch`. Owner bebas memilih cabang. Server menolak permintaan staff untuk cabang lain, termasuk akses melalui ID barang atau transaksi.
+
+`POST /users` memerlukan `username`, `password`, dan `branch`. Owner dapat memindahkan staff dengan `PUT /users/{id}/branch` dan badan JSON `{"branch":"borobudur"}`. Sesi staff dicabut dan riwayat tetap pada cabang asal.
+
+Migrasi membangun ulang tabel produk dalam transaksi SQLite agar nama unik per cabang. ID produk lama tetap sama. Produk dan akun lama masuk Jl. Prambanan. Perbarui APK bersama backend karena aplikasi lama tidak mengirim header cabang.
+
+Hanya owner yang dapat mengelola akun. Owner mengganti password sendiri dengan password lama; sesi owner lain dicabut. Data stok memerlukan token login; token berlaku 12 jam dan dicabut dengan logout. Token disimpan di secure storage perangkat dan divalidasi ke server saat aplikasi dibuka. Setelah lima kali password salah, login pada akun tersebut ditunda selama lima menit.
 
 ### Railway
 

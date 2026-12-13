@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';
 import '../services/inventory_api.dart';
+import 'branch_widgets.dart';
 import 'movement_page.dart';
 import 'initial_cost_page.dart';
 
@@ -336,7 +337,10 @@ class _ProductEditorState extends State<ProductEditor> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(widget.product == null ? 'Tambah barang' : 'Ubah barang'),
+      title: BranchTitle(
+        widget.product == null ? 'Tambah barang' : 'Ubah barang',
+        widget.api,
+      ),
     ),
     body: SafeArea(
       child: Form(

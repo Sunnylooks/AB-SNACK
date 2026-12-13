@@ -33,6 +33,10 @@ class AuthStore:
                 );
             ''')
 
+            db.execute('BEGIN IMMEDIATE')
+            if 'branch' not in {r['name'] for r in db.execute('PRAGMA table_info(users)')}:
+                db.execute("ALTER TABLE users ADD COLUMN branch TEXT NOT NULL DEFAULT 'prambanan'")
+
     @staticmethod
     def password_hash(password):
         salt = secrets.token_bytes(16)
@@ -59,7 +63,7 @@ class AuthStore:
             raise ValueError('Password minimal 8 karakter dan maksimal 256 byte.')
         return username
 
-    def create_user(self, username, password, role, *, first_owner=False):
+    def create_user(self, username, password, role, *, branch="prambanan", first_owner=False):
         username = self.validate_credentials(username, password)
         if role not in ('owner', 'staff'):
             raise ValueError('Peran tidak valid.')
@@ -68,7 +72,7 @@ class AuthStore:
             db.execute('BEGIN IMMEDIATE')
             if first_owner and db.execute("SELECT 1 FROM users WHERE role='owner'").fetchone():
                 raise ValueError('Akun owner sudah ada.')
-            db.execute('INSERT INTO users(username,password_hash,role) VALUES(?,?,?)', (username, encoded, role))
+            db.execute('INSERT INTO users(username,password_hash,role,branch) VALUES(?,?,?,?)', (username, encoded, role, branch))
 
     def login(self, username, password):
         with self.connect() as db:
@@ -91,12 +95,12 @@ class AuthStore:
             db.execute('DELETE FROM sessions WHERE expires_at<=?', (now,))
             db.execute('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)',
                        (hashlib.sha256(token.encode()).hexdigest(), user['id'], now + SESSION_SECONDS))
-            return {'token': token, 'username': user['username'], 'role': user['role']}
+            return {'token': token, 'username': user['username'], 'role': user['role'], 'branch': user['branch']}
 
     def get_user(self, token):
         token_hash = hashlib.sha256(token.encode()).hexdigest()
         with self.connect() as db:
-            user = db.execute('''SELECT u.id,u.username,u.role FROM sessions s JOIN users u ON u.id=s.user_id
+            user = db.execute('''SELECT u.id,u.username,u.role,u.branch FROM sessions s JOIN users u ON u.id=s.user_id
                                  WHERE s.token_hash=? AND s.expires_at>?''', (token_hash, int(time.time()))).fetchone()
             return dict(user) if user else None
 

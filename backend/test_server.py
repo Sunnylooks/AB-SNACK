@@ -10,14 +10,14 @@ class StockTests(unittest.TestCase):
     def tearDown(self): self.temp.cleanup()
     def test_stock_and_rollback(self):
         with server.connect() as db:
-            db.execute('INSERT INTO products(name,unit,initial_stock) VALUES(?,?,?)',('Keripik','bungkus',10))
+            db.execute('INSERT INTO products(branch,name,unit,initial_stock) VALUES(?,?,?,?)',('prambanan','Keripik','bungkus',10))
             db.execute('INSERT INTO movements(product_id,kind,quantity,date,note) VALUES(?,?,?,?,?)',(1,'in',5,'2026-12-11',''))
             db.execute('INSERT INTO movements(product_id,kind,quantity,date,note) VALUES(?,?,?,?,?)',(1,'out',12,'2026-12-11',''))
-            self.assertEqual(server.products(db)[0]['stock'],3)
+            self.assertEqual(server.products(db, 'prambanan')[0]['stock'],3)
         with self.assertRaises(ValueError):
             with server.connect() as db:
-                db.execute('DELETE FROM movements WHERE kind=?',('in',));server.ensure_stocks(db)
-        with server.connect() as db: self.assertEqual(server.products(db)[0]['stock'],3)
+                db.execute('DELETE FROM movements WHERE kind=?',('in',));server.ensure_stocks(db, 'prambanan')
+        with server.connect() as db: self.assertEqual(server.products(db, 'prambanan')[0]['stock'],3)
     def test_validation(self):
         with self.assertRaises(ValueError): server.validate_movement({'product_id':1,'kind':'out','quantity':0,'date':'2026-12-11'})
         with self.assertRaises(ValueError): server.validate_product({'name':'','unit':'pcs','initial_stock':0})
@@ -29,7 +29,7 @@ class HttpApiTests(unittest.TestCase):
         from fastapi.testclient import TestClient
         self.temp = tempfile.TemporaryDirectory()
         server.DB = os.path.join(self.temp.name, 'api.db')
-        self.client = TestClient(server.app)
+        self.client = TestClient(server.app, headers={'X-Branch': 'prambanan'})
         self.client.__enter__()
         server.auth.create_user('owner', 'password-demo-123', 'owner', first_owner=True)
         login = self.client.post('/auth/login', json={'username': 'owner', 'password': 'password-demo-123'})
@@ -68,13 +68,13 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(self.client.post('/auth/login', json={'username': 'owner', 'password': 'salah'}).status_code, 401)
         owner = self.client.post('/auth/login', json={'username': 'owner', 'password': 'password-demo-123'}).json()
         self.client.headers['Authorization'] = 'Bearer ' + owner['token']
-        self.assertEqual(self.client.post('/users', json={'username': 'staff', 'password': 'password-staff-123'}).status_code, 200)
+        self.assertEqual(self.client.post('/users', json={'branch': 'prambanan', 'username': 'staff', 'password': 'password-staff-123'}).status_code, 200)
         self.assertEqual(self.client.get('/users').status_code, 200)
         staff = self.client.post('/auth/login', json={'username': 'staff', 'password': 'password-staff-123'}).json()
         self.assertEqual(staff['role'], 'staff')
         self.client.headers['Authorization'] = 'Bearer ' + staff['token']
         self.assertEqual(self.client.get('/users').status_code, 403)
-        self.assertEqual(self.client.post('/users', json={'username': 'xstaff', 'password': 'password-staff-123'}).status_code, 403)
+        self.assertEqual(self.client.post('/users', json={'branch': 'prambanan', 'username': 'xstaff', 'password': 'password-staff-123'}).status_code, 403)
         self.assertEqual(self.client.post('/products', json={'name': 'Uji', 'unit': 'pcs', 'initial_stock': 1, 'initial_cost': 3000}).status_code, 200)
         self.assertEqual(self.client.get('/products').status_code, 200)
         product_id = self.client.get('/products').json()[0]['id']
@@ -94,6 +94,51 @@ class HttpApiTests(unittest.TestCase):
         self.client.headers['Authorization'] = 'Bearer ' + staff['token']
         self.assertEqual(self.client.get('/products').status_code, 401)
 
+    def test_branches_and_staff_transfer(self):
+        c = self.client
+        owner = c.headers['Authorization']
+        product = dict(name='Keripik', unit='pcs', initial_stock=5, initial_cost=2000)
+        self.assertEqual(c.post('/products', json=product).status_code, 200)
+        self.assertEqual(c.post('/products', json=product).status_code, 400)
+        pid = c.get('/products').json()[0]['id']
+        today = server.today()
+        sale = dict(product_id=pid, kind='out', quantity=2, date=today, unit_price=5000, reason='sale')
+        self.assertEqual(c.post('/movements', json=sale).status_code, 200)
+        mid = c.get('/movements').json()[0]['id']
+        summary = f'/summary?start={today}&end={today}'
+        self.assertEqual(c.get(summary).json()['profit'], 6000)
+        c.headers['X-Branch'] = 'borobudur'
+        self.assertEqual(c.get('/products').json(), [])
+        self.assertEqual(c.get('/movements').json(), [])
+        self.assertEqual(c.get(summary).json()['profit'], 0)
+        self.assertEqual(c.post('/products', json=dict(product, initial_cost=4000)).status_code, 200)
+        self.assertEqual(c.get('/products').json()[0]['average_cost'], 4000)
+        staff = dict(username='staff', password='password-staff-123')
+        self.assertEqual(c.post('/users', json=dict(staff, branch='borobudur')).status_code, 200)
+        uid = next(u['id'] for u in c.get('/users').json() if u['role'] == 'staff')
+        token = c.post('/auth/login', json=staff).json()['token']
+        c.headers['Authorization'] = 'Bearer ' + token
+        self.assertEqual(c.get('/auth/me').json()['branch'], 'borobudur')
+        self.assertEqual(c.put(f'/users/{uid}/branch', json={'branch':'prambanan'}).status_code, 403)
+        for path in ['/products', '/movements', summary]:
+            self.assertEqual(c.get(path, headers={'X-Branch':'prambanan'}).status_code, 403)
+        self.assertEqual(c.post('/movements', json=sale).status_code, 400)
+        self.assertEqual(c.put(f'/movements/{mid}', json=sale).status_code, 400)
+        self.assertEqual(c.delete(f'/movements/{mid}').status_code, 400)
+        self.assertEqual(c.put(f'/products/{pid}', json=product).status_code, 400)
+        self.assertEqual(c.delete(f'/products/{pid}').status_code, 400)
+        c.headers['Authorization'] = owner
+        self.assertEqual(c.put(f'/users/{uid}/branch', json={'branch':'taman-cibodas'}).status_code, 200)
+        self.assertEqual(c.get('/auth/me', headers={'Authorization':'Bearer '+token}).status_code, 401)
+        self.assertEqual(c.post('/auth/login', json=staff).json()['branch'], 'taman-cibodas')
+        self.assertEqual(c.get('/products', headers={'X-Branch':'taman-cibodas'}).json(), [])
+        self.assertEqual(c.get('/products', headers={'X-Branch':'asing'}).status_code, 400)
+        del c.headers['X-Branch']
+        self.assertEqual(c.post('/products', json=product).status_code, 400)
+        c.headers['X-Branch'] = 'prambanan'
+        self.assertEqual(c.get('/products').json()[0]['stock'], 3)
+        self.assertEqual(c.get(summary).json()['profit'], 6000)
+
     def test_failed_login_is_temporarily_limited(self):
         self.client.headers.pop('Authorization')
         for _ in range(5):
@@ -106,7 +151,7 @@ class HttpApiTests(unittest.TestCase):
     def test_password_changes_and_session_revocation(self):
         owner_token = self.client.headers['Authorization']
         second_owner = self.client.post('/auth/login', json={'username': 'owner', 'password': 'password-demo-123'}).json()['token']
-        self.assertEqual(self.client.post('/users', json={'username': 'staff', 'password': 'password-staff-123'}).status_code, 200)
+        self.assertEqual(self.client.post('/users', json={'branch': 'prambanan', 'username': 'staff', 'password': 'password-staff-123'}).status_code, 200)
         staff_id = next(u['id'] for u in self.client.get('/users').json() if u['role'] == 'staff')
         staff_token = self.client.post('/auth/login', json={'username': 'staff', 'password': 'password-staff-123'}).json()['token']
         self.assertEqual(self.client.get('/auth/me').json()['role'], 'owner')

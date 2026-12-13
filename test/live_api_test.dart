@@ -65,6 +65,13 @@ void main() {
       product = (await api.products()).single;
       expect(product.name, 'Keripik Uji Baru');
       expect(product.stock, 11);
+      api.branch = 'borobudur';
+      expect(await api.products(), isEmpty);
+      expect(await api.movements(), isEmpty);
+      final summary = '/summary?start=$today&end=$today';
+      expect((await api.request('GET', summary))['profit'], 0);
+      api.branch = 'prambanan';
+      expect((await api.request('GET', summary))['profit'], 6667);
       var movements = await api.movements();
       final outgoing = movements.firstWhere((item) => item.kind == 'out');
       await expectLater(

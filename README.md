@@ -32,6 +32,12 @@ flutter run --dart-define=API_URL=http://192.168.1.10:8000
 
 Ganti alamat contoh dengan IP yang sebenarnya dan pastikan firewall mengizinkan koneksi. API lokal harus tetap menyala agar aplikasi berfungsi. HTTP tanpa enkripsi dipakai untuk demo lokal; gunakan HTTPS dan autentikasi sebelum digunakan di lingkungan sebenarnya.
 
+## Cabang
+
+Owner memilih Jl. Prambanan, Borobudur, atau Taman Cibodas di bagian atas aplikasi. Barang, riwayat, modal, dan ringkasan penjualan terpisah per cabang. Staff hanya mengakses cabang penugasannya. Untuk memindahkan staff, buka **Akun → Pilihan akun → Pindah cabang**. Staff harus masuk kembali.
+
+Data lama dan staff lama masuk Jl. Prambanan saat backend baru dijalankan. Cadangkan database dan perbarui aplikasi bersamaan dengan backend. Lihat [petunjuk API](backend/README.md#cabang).
+
 ## Aturan stok
 
 Stok dihitung dari stok awal ditambah transaksi masuk dikurangi transaksi keluar. Perubahan dan penghapusan transaksi yang membuat saldo stok negatif ditolak oleh API dalam transaksi database. Barang yang memiliki riwayat tidak dapat dihapus. Perubahan stok awal juga diperiksa terhadap saldo yang ada.
