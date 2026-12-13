@@ -4,10 +4,12 @@ import '../models/inventory.dart';
 import '../services/inventory_api.dart';
 import 'branch_widgets.dart';
 import 'movement_page.dart';
+import 'weight_field.dart';
 import 'initial_cost_page.dart';
 
 class ProductPage extends StatefulWidget {
-  const ProductPage({super.key, required this.api});
+  const ProductPage({super.key, required this.api, this.restockOnly = false});
+  final bool restockOnly;
   final InventoryApi api;
 
   @override
@@ -19,6 +21,10 @@ class _ProductPageState extends State<ProductPage> {
   bool loading = true;
   String? error;
   String query = '';
+  String? category;
+  late bool restockOnly = widget.restockOnly;
+  List<String> get categories =>
+      items.map((p) => p.category).toSet().toList()..sort();
 
   @override
   void initState() {
@@ -36,6 +42,7 @@ class _ProductPageState extends State<ProductPage> {
       if (mounted) {
         setState(() {
           items = result;
+          if (!categories.contains(category)) category = null;
           loading = false;
         });
       }
@@ -52,7 +59,11 @@ class _ProductPageState extends State<ProductPage> {
   Future<void> openForm([Product? product]) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => ProductEditor(api: widget.api, product: product),
+        builder: (_) => ProductEditor(
+          api: widget.api,
+          product: product,
+          categories: categories.where((c) => c.isNotEmpty).toList(),
+        ),
       ),
     );
     if (changed == true && mounted) await refresh();
@@ -106,8 +117,9 @@ class _ProductPageState extends State<ProductPage> {
   void showDetails(Product product) {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (sheetContext) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -118,10 +130,14 @@ class _ProductPageState extends State<ProductPage> {
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 8),
+              Text(product.categoryLabel),
+              if (!product.isRaw)
+                Text('Harga jual: ${rupiah(product.sellPrice)}'),
+              Text('Stok minimum: ${product.minStock} ${product.unit}'),
               Text('Stok tersedia: ${product.stock} ${product.unit}'),
               Text(
                 product.costInitialized
-                    ? 'Modal rata-rata: ${rupiah(product.averageCost ?? 0)} / ${product.unit}'
+                    ? 'Modal rata-rata: ${product.costLabel}'
                     : 'Modal awal belum diisi',
               ),
               const SizedBox(height: 12),
@@ -167,7 +183,12 @@ class _ProductPageState extends State<ProductPage> {
   @override
   Widget build(BuildContext context) {
     final visible = items
-        .where((item) => item.name.toLowerCase().contains(query.toLowerCase()))
+        .where(
+          (item) =>
+              (!restockOnly || item.needsRestock) &&
+              (category == null || item.category == category) &&
+              item.name.toLowerCase().contains(query.toLowerCase()),
+        )
         .toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Barang')),
@@ -202,12 +223,38 @@ class _ProductPageState extends State<ProductPage> {
                     ),
                   ),
                 ),
+                if (items.isNotEmpty || restockOnly)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        FilterChip(
+                          label: const Text('Perlu diisi ulang'),
+                          selected: restockOnly,
+                          onSelected: (v) => setState(() => restockOnly = v),
+                        ),
+                        for (final c in categories)
+                          ChoiceChip(
+                            label: Text(c.isEmpty ? 'Tanpa kategori' : c),
+                            selected: category == c,
+                            onSelected: (v) =>
+                                setState(() => category = v ? c : null),
+                          ),
+                      ],
+                    ),
+                  ),
                 Expanded(
                   child: visible.isEmpty
                       ? Center(
                           child: Text(
                             items.isEmpty
                                 ? 'Belum ada barang. Tambahkan barang pertama.'
+                                : restockOnly &&
+                                      query.isEmpty &&
+                                      category == null
+                                ? 'Semua stok di atas batas minimum.'
                                 : 'Barang tidak ditemukan.',
                           ),
                         )
@@ -221,10 +268,19 @@ class _ProductPageState extends State<ProductPage> {
                             return ListTile(
                               contentPadding: EdgeInsets.zero,
                               title: Text(item.name),
-                              subtitle: Text(item.unit),
+                              subtitle: Text(
+                                [
+                                  '${item.categoryLabel} · ${item.isRaw ? 'Bahan baku (g)' : item.unit}',
+                                  if (item.needsRestock)
+                                    '${item.stock == 0 ? "Habis" : "Menipis"} · Min. ${item.minStock}',
+                                ].join('\n'),
+                              ),
                               trailing: Text(
                                 '${item.stock}',
-                                style: const TextStyle(
+                                style: TextStyle(
+                                  color: item.needsRestock
+                                      ? Theme.of(context).colorScheme.error
+                                      : null,
                                   fontSize: 18,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -234,36 +290,38 @@ class _ProductPageState extends State<ProductPage> {
                           },
                         ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => openMovement('in'),
-                          child: const Text('Barang masuk'),
+                if (MediaQuery.viewInsetsOf(context).bottom == 0) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => openMovement('in'),
+                            child: const Text('Barang masuk'),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => openMovement('out'),
-                          child: const Text('Barang keluar'),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => openMovement('out'),
+                            child: const Text('Barang keluar'),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: () => openForm(),
-                      child: const Text('Tambah barang'),
+                      ],
                     ),
                   ),
-                ),
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: () => openForm(),
+                        child: const Text('Tambah barang'),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
     );
@@ -271,7 +329,13 @@ class _ProductPageState extends State<ProductPage> {
 }
 
 class ProductEditor extends StatefulWidget {
-  const ProductEditor({super.key, required this.api, this.product});
+  const ProductEditor({
+    super.key,
+    required this.api,
+    this.product,
+    required this.categories,
+  });
+  final List<String> categories;
   final InventoryApi api;
   final Product? product;
   @override
@@ -280,13 +344,25 @@ class ProductEditor extends StatefulWidget {
 
 class _ProductEditorState extends State<ProductEditor> {
   final form = GlobalKey<FormState>();
-  late final TextEditingController name, unit, initial, initialCost;
+  late final TextEditingController name,
+      unit,
+      initial,
+      initialCost,
+      category,
+      sellPrice,
+      minimum;
   bool saving = false;
+  late bool raw = widget.product?.isRaw ?? false;
 
   @override
   void initState() {
     super.initState();
     name = TextEditingController(text: widget.product?.name);
+    category = TextEditingController(text: widget.product?.category);
+    sellPrice = TextEditingController(
+      text: '${widget.product?.sellPrice ?? 0}',
+    );
+    minimum = TextEditingController(text: '${widget.product?.minStock ?? 0}');
     unit = TextEditingController(text: widget.product?.unit);
     initial = TextEditingController(
       text: '${widget.product?.initialStock ?? 0}',
@@ -297,6 +373,9 @@ class _ProductEditorState extends State<ProductEditor> {
   @override
   void dispose() {
     name.dispose();
+    category.dispose();
+    minimum.dispose();
+    sellPrice.dispose();
     unit.dispose();
     initial.dispose();
     initialCost.dispose();
@@ -313,10 +392,15 @@ class _ProductEditorState extends State<ProductEditor> {
         product == null ? '/products' : '/products/${product.id}',
         {
           'name': name.text.trim(),
-          'unit': unit.text.trim(),
+          'unit': raw ? 'g' : unit.text.trim(),
+          'is_raw': raw,
+          'sell_price': raw ? 0 : int.parse(sellPrice.text),
+          'category': category.text.trim(),
+          'min_stock': int.parse(minimum.text),
           'initial_stock': int.parse(initial.text),
           if (product == null)
-            'initial_cost': int.tryParse(initialCost.text) ?? 0,
+            (raw ? 'initial_total' : 'initial_cost'):
+                int.tryParse(initialCost.text) ?? 0,
         },
       );
       if (!mounted) return;
@@ -345,71 +429,154 @@ class _ProductEditorState extends State<ProductEditor> {
     body: SafeArea(
       child: Form(
         key: form,
-        child: ListView(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          children: [
-            TextFormField(
-              controller: name,
-              decoration: const InputDecoration(labelText: 'Nama barang'),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Nama barang wajib diisi.'
-                  : null,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: unit,
-              readOnly: widget.product?.costInitialized == true,
-              decoration: const InputDecoration(
-                labelText: 'Satuan',
-                hintText: 'Contoh: bungkus',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Nama barang'),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Nama barang wajib diisi.'
+                    : null,
               ),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Satuan wajib diisi.'
-                  : null,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: initial,
-              readOnly: widget.product?.costInitialized == true,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Stok awal',
-                helperText: 'Jumlah stok saat pertama kali dicatat.',
-              ),
-              validator: (value) {
-                final amount = int.tryParse(value ?? '');
-                return amount == null || amount < 0
-                    ? 'Masukkan angka nol atau lebih.'
-                    : null;
-              },
-            ),
-            if (widget.product == null) ...[
+              const SizedBox(height: 16),
+              if (widget.product == null)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Bahan baku'),
+                  subtitle: const Text('Ditimbang sebelum dikemas'),
+                  value: raw,
+                  onChanged: saving
+                      ? null
+                      : (value) => setState(() {
+                          raw = value;
+                          initial.text = minimum.text = '0';
+                          initialCost.clear();
+                        }),
+                ),
+              if (!raw)
+                TextFormField(
+                  controller: unit,
+                  readOnly: widget.product?.costInitialized == true,
+                  decoration: const InputDecoration(
+                    labelText: 'Satuan',
+                    hintText: 'Contoh: bungkus',
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Satuan wajib diisi.'
+                      : null,
+                ),
+              const SizedBox(height: 16),
+              if (raw)
+                WeightField(
+                  'Berat awal',
+                  initial,
+                  allowZero: true,
+                  readOnly: widget.product != null,
+                )
+              else
+                TextFormField(
+                  controller: initial,
+                  readOnly: widget.product?.costInitialized == true,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Stok awal',
+                    helperText: 'Jumlah stok saat pertama kali dicatat.',
+                  ),
+                  validator: (value) {
+                    final amount = int.tryParse(value ?? '');
+                    return amount == null || amount < 0
+                        ? 'Masukkan angka nol atau lebih.'
+                        : null;
+                  },
+                ),
+              if (widget.product == null) ...[
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: initialCost,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: raw
+                        ? 'Total modal awal (Rp)'
+                        : 'Modal awal per satuan (Rp)',
+                    helperText: 'Wajib jika stok awal lebih dari 0.',
+                  ),
+                  validator: (value) {
+                    final n = int.tryParse(value ?? '');
+                    if (raw && initial.text == '0' && (n ?? 0) != 0) {
+                      return 'Stok kosong harus bermodal nol.';
+                    }
+                    if ((int.tryParse(initial.text) ?? 0) == 0 &&
+                        (value == null || value.isEmpty)) {
+                      return null;
+                    }
+                    return n == null || n < 0 || n > 1000000000
+                        ? 'Masukkan harga dalam rupiah bulat.'
+                        : null;
+                  },
+                ),
+              ],
               const SizedBox(height: 16),
               TextFormField(
-                controller: initialCost,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Modal awal per satuan (Rp)',
-                  helperText: 'Wajib jika stok awal lebih dari 0.',
+                controller: category,
+                maxLength: 40,
+                decoration: InputDecoration(
+                  labelText: 'Kategori (opsional)',
+                  hintText: 'Contoh: Kacang',
+                  suffixIcon: widget.categories.isEmpty
+                      ? null
+                      : PopupMenuButton<String>(
+                          tooltip: 'Pilih kategori',
+                          icon: const Icon(Icons.arrow_drop_down),
+                          onSelected: (value) => category.text = value,
+                          itemBuilder: (_) => [
+                            for (final c in widget.categories)
+                              PopupMenuItem(value: c, child: Text(c)),
+                          ],
+                        ),
                 ),
-                validator: (value) {
-                  final n = int.tryParse(value ?? '');
-                  if ((int.tryParse(initial.text) ?? 0) == 0 &&
-                      (value == null || value.isEmpty)) {
-                    return null;
-                  }
-                  return n == null || n < 0 || n > 1000000000
-                      ? 'Masukkan harga dalam rupiah bulat.'
-                      : null;
-                },
+              ),
+              if (!raw)
+                TextFormField(
+                  controller: sellPrice,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Harga jual (Rp)',
+                    helperText: 'Isi 0 untuk menentukan harga di kasir.',
+                  ),
+                  validator: (s) =>
+                      (int.tryParse(s ?? '') ?? -1) < 0 ||
+                          int.parse(s!) > 1000000000
+                      ? 'Periksa harga jual.'
+                      : null,
+                ),
+              if (raw)
+                WeightField('Stok minimum', minimum, allowZero: true)
+              else
+                TextFormField(
+                  controller: minimum,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Stok minimum',
+                    helperText: 'Peringatan muncul saat stok mencapai batas ini atau lebih rendah. Isi 0 untuk stok habis saja.',
+                    helperMaxLines: 4,
+                  ),
+                  validator: (value) {
+                    final n = int.tryParse(value ?? '');
+                    return n == null || n < 0 || n > 1000000000
+                        ? 'Masukkan bilangan bulat 0–1.000.000.000.'
+                        : null;
+                  },
+                ),
+              const SizedBox(height: 24),
+              FilledButton(
+                onPressed: saving ? null : save,
+                child: Text(saving ? 'Menyimpan...' : 'Simpan barang'),
               ),
             ],
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: saving ? null : save,
-              child: Text(saving ? 'Menyimpan...' : 'Simpan barang'),
-            ),
-          ],
+          ),
         ),
       ),
     ),

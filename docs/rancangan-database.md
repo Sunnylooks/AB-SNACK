@@ -10,6 +10,8 @@ erDiagram
     PRODUCTS {
         INTEGER id PK
         TEXT branch
+        TEXT category
+        INTEGER min_stock
         TEXT name
         TEXT unit
         INTEGER initial_stock
@@ -35,6 +37,8 @@ Satu barang dapat memiliki **nol atau banyak transaksi stok**. Setiap transaksi 
 | `id` | INTEGER | Primary key | Identitas barang. |
 | `branch` | TEXT | Wajib | Cabang pemilik barang. Transaksi dan modal mengikuti cabang melalui ID barang. |
 | `name` | TEXT | Wajib, unik per cabang | Nama barang. Pencocokan unik menggunakan `NOCASE` SQLite. |
+| `category` | TEXT | Opsional, maksimal 40 karakter | Kategori barang. Pilihan diambil dari barang cabang aktif. |
+| `min_stock` | INTEGER | 0 sampai 1.000.000.000 | Peringatan di beranda dan daftar barang ketika stok ≤ batas. Nilai awal 0 hanya memperingatkan stok habis. |
 | `unit` | TEXT | Wajib | Satuan pencatatan, misalnya bungkus atau pcs. |
 | `initial_stock` | INTEGER | Wajib, minimal 0 | Stok saat barang pertama kali dicatat. |
 
@@ -65,3 +69,11 @@ Contoh: stok awal 20 bungkus, transaksi masuk 10 bungkus, dan transaksi keluar 8
 - Setelah modal awal ditetapkan, server memeriksa saldo transaksi menurut urutan tanggal dan ID.
 - `UNIQUE(branch, name)` membuat nama barang bisa sama di dua cabang dengan stok dan HPP yang berbeda.
 - `users.branch` membatasi staff ke satu cabang. Owner dapat memilih salah satu cabang untuk melihat atau mencatat stok.
+
+## Pengemasan, kasir dan dokumen stok
+
+`products.is_raw` menandai bahan yang disimpan dalam gram. `weight_g` menyimpan berat per kemasan dan `sell_price` harga jual standar. Nilai total rupiah di `cost_baselines.total_cost` dan `movements.total_cost` mempertahankan modal pembelian yang tidak bulat per gram. Baris lama menggunakan biaya per satuan.
+
+`documents` menyimpan cabang asal, tujuan transfer, nomor unik, ID permintaan, jenis, status, tanggal, petugas, nominal dan HPP. Rincian JSON menyimpan salinan nama, kuantitas, harga dan referensi nota. `movements.doc_id` menghubungkan perubahan stok dengan dokumen. Satu transaksi SQLite mencakup semua baris agar kegagalan satu barang membatalkan keseluruhan dokumen.
+
+API memakai `GET /documents`, `POST /documents`, serta `POST /documents/{id}/receive` atau `/cancel`. Gunakan header cabang dan token yang sama dengan API barang.

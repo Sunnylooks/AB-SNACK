@@ -32,6 +32,8 @@ void main() {
     );
     await tester.tap(find.text('Tambah barang'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Simpan barang'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Simpan barang'));
     await tester.pumpAndSettle();
     expect(find.text('Nama barang wajib diisi.'), findsOneWidget);
@@ -51,11 +53,22 @@ void main() {
       find.widgetWithText(TextFormField, 'Modal awal per satuan (Rp)'),
       '3000',
     );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Kategori (opsional)'),
+      'Kerupuk',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Stok minimum'),
+      '3',
+    );
     await tester.ensureVisible(find.text('Simpan barang'));
     await tester.tap(find.text('Simpan barang'));
     await tester.pumpAndSettle();
     expect(find.text('Keripik'), findsOneWidget);
     expect(records.single['initial_stock'], 3);
+    expect(records.single['category'], 'Kerupuk');
+    expect(records.single['min_stock'], 3);
+    expect(find.textContaining('Menipis'), findsOneWidget);
     await tester.enterText(
       find.widgetWithText(TextField, 'Cari nama barang'),
       'tidak ada',

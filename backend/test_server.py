@@ -94,6 +94,92 @@ class HttpApiTests(unittest.TestCase):
         self.client.headers['Authorization'] = 'Bearer ' + staff['token']
         self.assertEqual(self.client.get('/products').status_code, 401)
 
+    def test_pack_sell_deliver_transfer_and_count(self):
+        c = self.client
+        def post(kind, pid, qty, price=0, status=200, **kwargs):
+            import uuid
+            data = dict(kind=kind, lines=[dict(product_id=pid, quantity=qty, price=price)],
+                        request_id=str(uuid.uuid4()))
+            data.update(kwargs)
+            res = c.post('/documents', json=data)
+            self.assertEqual(res.status_code, status, res.text)
+            return res.json()
+        def items():
+            return c.get('/products').json()
+        def summary():
+            return c.get(f'/summary?start={server.today()}&end={server.today()}').json()
+        def act(doc, action='receive', status=200):
+            res = c.post(f"/documents/{doc['id']}/{action}")
+            self.assertEqual(res.status_code, status, res.text)
+        self.assertEqual(c.post('/products',json=dict(name='Koro', unit='g', is_raw=True,
+            initial_stock=1500, initial_total=48750)).status_code,200)
+        raw = items()[0]['id']
+        purchase = dict(product_id=raw, kind='in', quantity=500, date=server.today(), reason='purchase', total_cost=16250)
+        self.assertEqual(c.post('/movements',json=purchase).status_code,200)
+        self.assertEqual(items()[0]['cost_per_kg'],32500)
+        post('pos',raw,1,100,status=400,payment='QRIS')
+        post('pack',raw,21,5000,status=400,name='Koro 100 g',weight=100)
+        post('pack',raw,10,5000,name='Koro 100 g',weight=100,loss=10)
+        self.assertEqual(c.delete('/movements/1').status_code,400)
+        self.assertEqual(items()[0]['stock'],990)
+        pack = items()[1]
+        self.assertEqual((pack['stock'],pack['average_cost'],pack['sell_price']),(10,3250,5000))
+        pid = pack['id']
+        post('pack',raw,1,8000,name='Koro 250 g',weight=250)
+        lines=[dict(product_id=pid,quantity=3,price=5000),dict(product_id=items()[2]['id'],quantity=2,price=8000)]
+        post('pos',pid,1,status=400,lines=lines,payment='QRIS')
+        self.assertEqual(items()[1]['stock'],10)
+        lines[1]['quantity']=1
+        sale = post('pos',pid,1,lines=lines,payment='Tunai',cash=25000,request_id='one-checkout-only')
+        self.assertEqual(post('pos',pid,1,lines=lines,payment='Tunai',cash=25000,request_id='one-checkout-only')['id'],sale['id'])
+        self.assertEqual(summary()['sales'],23000)
+        self.assertEqual(summary()['hpp'],17875)
+        post('refund',pid,1,invoice=sale['id'])
+        post('refund',pid,3,status=400,invoice=sale['id'])
+        self.assertEqual(items()[1]['stock'],8)
+        self.assertEqual(summary()['sales'],18000)
+        delivery=dict(name='Uji',phone='08',address='Toko',lat=-6.2,lon=106.5)
+        sent=post('delivery',pid,2,5000,payment='COD',**delivery)
+        self.assertEqual(summary()['sales'],18000)
+        act(sent)
+        act(sent,status=400)
+        self.assertEqual(summary()['sales'],28000)
+        act(post('delivery',pid,1,5000,payment='Transfer',**delivery),'cancel')
+        self.assertEqual(items()[1]['stock'],6)
+        transfer=post('transfer',pid,2,destination='borobudur')
+        act(transfer,status=400)
+        c.headers['X-Branch']='borobudur'
+        self.assertEqual(len(c.get('/documents').json()),1)
+        act(transfer)
+        self.assertEqual(items()[0]['average_cost'],3250)
+        self.assertEqual(summary()['sales'],0)
+        c.headers['X-Branch']='prambanan'
+        post('count',pid,3,status=400,expected=5,note='selisih')
+        post('count',pid,3,expected=4,note='selisih')
+        self.assertEqual(items()[1]['stock'],3)
+        self.assertEqual(summary()['purchases'],16250)
+
+    def test_category_and_minimum_by_branch(self):
+        c = self.client
+        item = dict(name='Koro', unit='bungkus', initial_stock=4, initial_cost=2000)
+        for value in [-1, True, 1.5, 1000000001]:
+            self.assertEqual(c.post('/products', json=dict(item, min_stock=value)).status_code, 400)
+        self.assertEqual(c.post('/products', json=dict(item, category='a'*41)).status_code, 400)
+        self.assertEqual(c.post('/products', json=dict(item, category=' Kacang ', min_stock=4)).status_code, 200)
+        other = {'X-Branch':'borobudur'}
+        self.assertEqual(c.post('/products', headers=other, json=item).status_code, 200)
+        server.init()
+        first = c.get('/products').json()[0]
+        self.assertEqual((first['category'], first['min_stock']), ('Kacang', 4))
+        path = f"/products/{first['id']}"
+        self.assertEqual(c.put(path, json=dict(item, category='Snack', min_stock=2)).status_code, 200)
+        self.assertEqual(c.put(path, json=item).status_code, 200)
+        edited = c.get('/products').json()[0]
+        self.assertEqual((edited['category'], edited['min_stock'], edited['stock'], edited['average_cost']),
+                         ('Snack', 2, 4, 2000))
+        second = c.get('/products', headers=other).json()[0]
+        self.assertEqual((second['category'], second['min_stock']), ('', 0))
+
     def test_branches_and_staff_transfer(self):
         c = self.client
         owner = c.headers['Authorization']

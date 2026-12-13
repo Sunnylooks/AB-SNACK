@@ -43,8 +43,8 @@ class CostTests(unittest.TestCase):
             server.init_cost_schema(db)
             db.executescript("""
                 INSERT INTO products VALUES(2,'Bakpia','pcs',10);
-                INSERT INTO cost_baselines VALUES(2,0,10,2000,'2020-01-01');
-                INSERT INTO movements VALUES(2,2,'out',2,'2020-01-02','',5000,'sale');
+                INSERT INTO cost_baselines(product_id,anchor_id,quantity,unit_cost,start_date) VALUES(2,0,10,2000,'2020-01-01');
+                INSERT INTO movements(id,product_id,kind,quantity,date,note,unit_price,reason) VALUES(2,2,'out',2,'2020-01-02','',5000,'sale');
                 CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT UNIQUE, password_hash TEXT, role TEXT);
                 INSERT INTO users VALUES(1,'lama','unused','staff');
             """)

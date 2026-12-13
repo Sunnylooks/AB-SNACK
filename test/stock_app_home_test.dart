@@ -9,6 +9,57 @@ import 'package:http/testing.dart';
 
 void main() {
   testWidgets(
+    'peringatan membuka barang habis dan tepat di batas, lalu filter kategori',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final api = InventoryApi(
+        client: MockClient((request) async {
+          if (request.url.path != '/products') return http.Response('[]', 200);
+          return http.Response(
+            jsonEncode([
+              for (final (i, name, category, stock, minimum) in [
+                (1, 'Koro', 'Kacang', 5, 5),
+                (2, 'Nastar', 'Kue', 0, 0),
+                (3, 'Mede', 'Kacang', 6, 5),
+              ])
+                {
+                  'id': i,
+                  'name': name,
+                  'category': category,
+                  'unit': 'pcs',
+                  'initial_stock': stock,
+                  'stock': stock,
+                  'min_stock': minimum,
+                },
+            ]),
+            200,
+          );
+        }),
+      );
+      await tester.pumpWidget(MaterialApp(home: StockAppHome(api: api)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2 barang perlu diisi ulang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Koro'), findsOneWidget);
+      expect(find.textContaining('Habis'), findsOneWidget);
+      expect(find.text('Mede'), findsNothing);
+      await tester.ensureVisible(find.text('Kacang'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kacang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nastar'), findsNothing);
+      await tester.ensureVisible(find.text('Perlu diisi ulang'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Perlu diisi ulang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mede'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'beranda dan riwayat menampilkan data, filter dan perubahan transaksi',
     (tester) async {
       final today = DateTime.now().toIso8601String().substring(0, 10);

@@ -103,6 +103,35 @@ void main() {
       }
       await api.request('DELETE', '/products/${product.id}');
       expect(await api.products(), isEmpty);
+      await api.request('POST', '/products', {
+        'name': 'Koro',
+        'is_raw': true,
+        'initial_stock': 1500,
+        'unit': 'g',
+        'initial_total': 48750,
+      });
+      final raw = (await api.products()).single;
+      expect(raw.costPerKg, 32500);
+      await api.request('POST', '/documents', {
+        'request_id': 'test-live-pack',
+        'kind': 'pack',
+        'weight': 100,
+        'name': 'Koro 100 g',
+        'lines': [
+          {'product_id': raw.id, 'quantity': 10, 'price': 5000},
+        ],
+      });
+      final packed = (await api.products()).firstWhere((p) => !p.isRaw);
+      expect(packed.averageCost, 3250);
+      await api.request('POST', '/documents', {
+        'request_id': 'test-live-sale',
+        'kind': 'pos',
+        'payment': 'QRIS',
+        'lines': [
+          {'product_id': packed.id, 'quantity': 2, 'price': 5000},
+        ],
+      });
+      expect((await api.request('GET', summary))['profit'], 3500);
     } finally {
       HttpOverrides.global = previous;
     }

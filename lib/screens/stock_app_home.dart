@@ -4,6 +4,8 @@ import '../models/inventory.dart';
 import '../services/inventory_api.dart';
 import 'branch_widgets.dart';
 import 'movement_page.dart';
+import 'operation_page.dart';
+import 'documents_page.dart';
 import 'product_page.dart';
 import 'users_page.dart';
 import 'summary_page.dart';
@@ -18,6 +20,7 @@ class StockAppHome extends StatefulWidget {
 
 class _StockAppHomeState extends State<StockAppHome> {
   int page = 0;
+  bool restockOnly = false;
   int revision = 0;
   void changed() => setState(() => revision++);
   @override
@@ -42,6 +45,7 @@ class _StockAppHomeState extends State<StockAppHome> {
                       onChanged: (value) {
                         if (value == null || value == widget.api.branch) return;
                         setState(() {
+                          restockOnly = false;
                           widget.api.branch = value;
                           revision++;
                         });
@@ -68,9 +72,17 @@ class _StockAppHomeState extends State<StockAppHome> {
           key: ValueKey('dashboard-$revision'),
           api: widget.api,
           onChanged: changed,
+          onRestock: () => setState(() {
+            restockOnly = true;
+            page = 1;
+          }),
         ),
-        1 => ProductPage(key: ValueKey('products-$revision'), api: widget.api),
-        2 => HistoryPage(
+        1 => ProductPage(
+          key: ValueKey('products-$revision'),
+          api: widget.api,
+          restockOnly: restockOnly,
+        ),
+        3 => HistoryPage(
           key: ValueKey('history-$revision'),
           api: widget.api,
           onChanged: changed,
@@ -80,10 +92,21 @@ class _StockAppHomeState extends State<StockAppHome> {
     ),
     bottomNavigationBar: NavigationBar(
       selectedIndex: page,
-      onDestinationSelected: (value) => setState(() {
-        page = value;
-        revision++;
-      }),
+      onDestinationSelected: (value) async {
+        if (value == 2) {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => OperationPage(widget.api, 'pos')),
+          );
+          if (mounted) changed();
+          return;
+        }
+        setState(() {
+          restockOnly = false;
+          page = value;
+          revision++;
+        });
+      },
       destinations: [
         NavigationDestination(
           icon: Icon(Icons.home_outlined),
@@ -92,6 +115,10 @@ class _StockAppHomeState extends State<StockAppHome> {
         NavigationDestination(
           icon: Icon(Icons.inventory_2_outlined),
           label: 'Barang',
+        ),
+        const NavigationDestination(
+          icon: Icon(Icons.point_of_sale_outlined),
+          label: 'Kasir',
         ),
         const NavigationDestination(
           icon: Icon(Icons.list_alt_outlined),
@@ -108,7 +135,13 @@ class _StockAppHomeState extends State<StockAppHome> {
 }
 
 class DashboardPage extends StatefulWidget {
-  const DashboardPage({super.key, required this.api, required this.onChanged});
+  const DashboardPage({
+    super.key,
+    required this.api,
+    required this.onChanged,
+    required this.onRestock,
+  });
+  final VoidCallback onRestock;
   final InventoryApi api;
   final VoidCallback onChanged;
   @override
@@ -168,6 +201,7 @@ class _DashboardPageState extends State<DashboardPage> {
         );
       }
       final products = snapshot.data!.$1;
+      final restock = products.where((p) => p.needsRestock).length;
       final movements = snapshot.data!.$2;
       final today = DateTime.now().toIso8601String().substring(0, 10);
       final todayItems = movements.where((item) => item.date == today);
@@ -213,6 +247,14 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           ),
           const SizedBox(height: 16),
+          if (restock > 0)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: widget.onRestock,
+                child: Text('$restock barang perlu diisi ulang'),
+              ),
+            ),
           Text('Transaksi hari ini: $incoming masuk · $outgoing keluar'),
           Align(
             alignment: Alignment.centerLeft,
@@ -239,6 +281,37 @@ class _DashboardPageState extends State<DashboardPage> {
                   onPressed: () => openMovement('out'),
                   child: const Text('Barang keluar'),
                 ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final kind in ['pack', 'transfer', 'count'])
+                ActionChip(
+                  label: Text(titles[kind]!),
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => OperationPage(widget.api, kind),
+                      ),
+                    );
+                    if (mounted) widget.onChanged();
+                  },
+                ),
+              ActionChip(
+                label: const Text('Nota dan kiriman'),
+                onPressed: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => DocumentsPage(widget.api),
+                    ),
+                  );
+                  if (mounted) widget.onChanged();
+                },
               ),
             ],
           ),
@@ -367,13 +440,23 @@ class _HistoryPageState extends State<HistoryPage> {
                   'Jenis: ${switch (movement.reason) {
                     'purchase' => 'Pembelian',
                     'sale' => 'Terjual',
+                    'pos' => 'Kasir',
+                    'delivery' => 'Pengiriman',
+                    'pack' => 'Pengemasan',
+                    'loss' => 'Susut',
+                    'refund' => 'Retur',
+                    'back' => 'Kiriman kembali',
+                    'count' => 'Opname',
+                    'transfer' => 'Transfer cabang',
                     'damaged' => 'Rusak / kedaluwarsa',
                     _ => 'Lainnya',
                   }}',
                 ),
                 if (movement.total != null)
                   Text(
-                    'Harga: ${rupiah(movement.unitPrice ?? 0)} / ${movement.unit} · Total: ${rupiah(movement.total!)}',
+                    movement.unitPrice == null
+                        ? 'Total: ${rupiah(movement.total!)}'
+                        : 'Harga: ${rupiah(movement.unitPrice ?? 0)} / ${movement.unit} · Total: ${rupiah(movement.total!)}',
                   ),
                 if (movement.hpp != null)
                   Text(
@@ -388,7 +471,7 @@ class _HistoryPageState extends State<HistoryPage> {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(movement.note),
                 ),
-              if (movement.costed)
+              if (movement.costed && !movement.locked)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Ubah transaksi'),
@@ -407,7 +490,7 @@ class _HistoryPageState extends State<HistoryPage> {
                     if (changed == true && mounted) widget.onChanged();
                   },
                 ),
-              if (movement.costed)
+              if (movement.costed && !movement.locked)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Hapus transaksi'),
@@ -425,7 +508,21 @@ class _HistoryPageState extends State<HistoryPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Riwayat')),
+    appBar: AppBar(
+      title: const Text('Riwayat'),
+      actions: [
+        TextButton(
+          onPressed: () async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => DocumentsPage(widget.api)),
+            );
+            if (mounted) refresh();
+          },
+          child: const Text('Nota dan kiriman'),
+        ),
+      ],
+    ),
     body: Column(
       children: [
         Padding(

@@ -38,6 +38,16 @@ Owner memilih Jl. Prambanan, Borobudur, atau Taman Cibodas di bagian atas aplika
 
 Data lama dan staff lama masuk Jl. Prambanan saat backend baru dijalankan. Cadangkan database dan perbarui aplikasi bersamaan dengan backend. Lihat [petunjuk API](backend/README.md#cabang).
 
+## Alur operasional
+
+- Di Barang, aktifkan **Bahan baku** saat membuat barang curah. Isi berat dalam kg (misalnya 1,5) atau gram dan total modal dalam rupiah. Barang masuk menggunakan total harga pembelian untuk bahan baku. Data lama mempertahankan satuan dan status barang biasa.
+- Di Beranda, **Kemas barang** mengurangi curah, mencatat susut terpisah dan menambah satu varian per proses. Gunakan nama unik per bahan dan ukuran, misalnya Koro 100 g atau Koro 1 kg. Nama yang sama dengan berat yang sama menambah stok varian dan memperbarui harga jualnya.
+- **Kasir** hanya menampilkan barang nonbahan dengan modal yang telah ditetapkan. Masukkan beberapa barang, pilih di toko atau pengiriman, lalu konfirmasi pembayaran secara manual. Gunakan nota untuk retur. Jangan mencatat ulang penjualan kasir melalui Barang keluar.
+- **Nota dan kiriman** menampilkan dokumen cabang. Pengiriman langsung mengurangi stok tersedia. Penjualan dan HPP diakui saat pesanan dinyatakan diterima dan lunas. COD dikonfirmasi saat itu. Jika dibatalkan, pastikan seluruh barang sudah kembali dalam kondisi layak dan dana diselesaikan.
+- **Transfer cabang** membawa nilai modal asal. Cabang penerima mengonfirmasi jumlah penuh atau pengembalian penuh. Jika jumlah tidak sesuai, biarkan kiriman terbuka sampai selisih diselesaikan. Pencocokan memakai nama, satuan, jenis dan berat yang sama. Tidak ada omzet transfer.
+- **Stok opname** mencatat selisih dan alasan. Retur berdasarkan nota mengurangi penjualan dan HPP pada tanggal retur. Hanya retur layak jual menambah stok. Dokumen dan pergerakan sebelumnya yang sudah dipakai dikunci.
+- Setelah koneksi putus, periksa nota sebelum membuat transaksi baru. Alamat dan kontak hanya perlu diisi untuk pengiriman. Pin opsional menggunakan flutter_map dan OpenStreetMap. Akses peta membutuhkan internet.
+
 ## Aturan stok
 
 Stok dihitung dari stok awal ditambah transaksi masuk dikurangi transaksi keluar. Perubahan dan penghapusan transaksi yang membuat saldo stok negatif ditolak oleh API dalam transaksi database. Barang yang memiliki riwayat tidak dapat dihapus. Perubahan stok awal juga diperiksa terhadap saldo yang ada.
@@ -48,7 +58,7 @@ Isi modal rata-rata per satuan untuk stok barang lama sebelum mencatat transaksi
 
 Barang masuk mencatat harga beli. Barang keluar dibedakan menjadi penjualan, rusak/kedaluwarsa, dan lainnya; hanya penjualan mencatat harga jual dan dihitung sebagai omzet. HPP memakai rata-rata berjalan berdasarkan urutan tanggal lalu ID transaksi pada tanggal yang sama. Mengubah atau menghapus transaksi menghitung ulang transaksi setelahnya, dan ditolak jika membuat stok negatif dalam urutan tersebut. HPP setiap penjualan dibulatkan ke rupiah terdekat; laba kotor = penjualan - HPP. Ringkasan menampilkan jumlah transaksi lama yang tidak memiliki harga dan tidak menghitung biaya operasional atau kerugian barang rusak.
 
-Setelah modal awal ditetapkan, transaksi lama, satuan, dan stok awal tidak dapat diubah agar nilai modal dan riwayat tetap konsisten. Periksa kembali jumlah stok dan modal sebelum konfirmasi. Pengguna perlu mencatat barang dengan satuan yang konsisten; konversi satuan dan pembayaran belum tersedia. Nilai pembelian/penjualan bukan otomatis uang yang telah dibayar/diterima.
+Setelah modal awal ditetapkan, transaksi lama, satuan, dan stok awal tidak dapat diubah agar nilai modal dan riwayat tetap konsisten. Periksa kembali jumlah stok dan modal sebelum konfirmasi. Pengguna perlu mencatat barang dengan satuan yang konsisten; konversi kg ke gram berlaku hanya untuk bahan baku. Nilai pembelian/penjualan bukan otomatis uang yang telah dibayar/diterima.
 
 ## Pemeriksaan
 

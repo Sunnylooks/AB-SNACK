@@ -4,6 +4,7 @@ import '../models/inventory.dart';
 import '../services/inventory_api.dart';
 import 'branch_widgets.dart';
 import 'initial_cost_page.dart';
+import 'weight_field.dart';
 
 class MovementPage extends StatefulWidget {
   const MovementPage({
@@ -40,7 +41,7 @@ class _MovementPageState extends State<MovementPage> {
     if (movement != null) {
       quantity.text = '${movement.quantity}';
       note.text = movement.note;
-      price.text = movement.unitPrice?.toString() ?? '';
+      price.text = (movement.unitPrice ?? movement.total)?.toString() ?? '';
       reason = movement.reason ?? 'sale';
       day = DateTime.parse(movement.date);
     }
@@ -64,6 +65,11 @@ class _MovementPageState extends State<MovementPage> {
             : data.any((p) => p.id == widget.movement?.productId)
             ? widget.movement!.productId
             : data.first.id;
+        if (widget.movement == null &&
+            data.isNotEmpty &&
+            data.firstWhere((p) => p.id == selectedId).isRaw) {
+          reason = 'damaged';
+        }
         loading = false;
       });
     } catch (e) {
@@ -89,6 +95,7 @@ class _MovementPageState extends State<MovementPage> {
     setState(() => saving = true);
     try {
       final movement = widget.movement;
+      final raw = products.firstWhere((p) => p.id == selectedId).isRaw;
       await widget.api.request(
         movement == null ? 'POST' : 'PUT',
         movement == null ? '/movements' : '/movements/${movement.id}',
@@ -99,9 +106,12 @@ class _MovementPageState extends State<MovementPage> {
           'date': day.toIso8601String().substring(0, 10),
           'note': note.text.trim(),
           'reason': widget.kind == 'in' ? 'purchase' : reason,
-          'unit_price': widget.kind == 'in' || reason == 'sale'
-              ? int.parse(price.text)
-              : 0,
+          if (raw && widget.kind == 'in')
+            'total_cost': int.parse(price.text)
+          else
+            'unit_price': widget.kind == 'in' || reason == 'sale'
+                ? int.parse(price.text)
+                : 0,
         },
       );
       if (!mounted) return;
@@ -192,7 +202,18 @@ class _MovementPageState extends State<MovementPage> {
                           ? null
                           : widget.movement != null
                           ? null
-                          : (value) => setState(() => selectedId = value),
+                          : (value) => setState(() {
+                              if (selectedId == value) return;
+                              selectedId = value;
+                              quantity.clear();
+                              price.clear();
+                              reason =
+                                  products
+                                      .firstWhere((p) => p.id == value)
+                                      .isRaw
+                                  ? 'damaged'
+                                  : 'sale';
+                            }),
                     ),
                     const SizedBox(height: 16),
                     Text('Stok tersedia: ${selected!.stock} ${selected.unit}'),
@@ -217,44 +238,51 @@ class _MovementPageState extends State<MovementPage> {
                         child: const Text('Isi modal awal'),
                       ),
                     ] else
-                      Text(
-                        'Modal rata-rata: ${rupiah(selected.averageCost ?? 0)} / ${selected.unit}',
-                      ),
+                      Text('Modal rata-rata: ${selected.costLabel}'),
                     const SizedBox(height: 16),
-                    TextFormField(
-                      controller: quantity,
-                      onChanged: (_) => setState(() {}),
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: isIncoming
-                            ? 'Jumlah masuk'
-                            : 'Jumlah keluar',
-                        suffixText: selected.unit,
+                    if (selected.isRaw)
+                      WeightField(
+                        isIncoming ? 'Berat masuk' : 'Berat keluar',
+                        quantity,
+                        key: ValueKey(selected.id),
+                      )
+                    else
+                      TextFormField(
+                        controller: quantity,
+                        onChanged: (_) => setState(() {}),
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: isIncoming
+                              ? 'Jumlah masuk'
+                              : 'Jumlah keluar',
+                          suffixText: selected.unit,
+                        ),
+                        validator: (value) {
+                          final n = int.tryParse(value ?? '');
+                          return n == null || n <= 0
+                              ? 'Masukkan jumlah lebih dari nol.'
+                              : null;
+                        },
                       ),
-                      validator: (value) {
-                        final n = int.tryParse(value ?? '');
-                        return n == null || n <= 0
-                            ? 'Masukkan jumlah lebih dari nol.'
-                            : null;
-                      },
-                    ),
                     if (!isIncoming) ...[
                       const SizedBox(height: 16),
                       DropdownButtonFormField<String>(
+                        key: ValueKey(selected.id),
                         initialValue: reason,
                         decoration: const InputDecoration(
                           labelText: 'Alasan barang keluar',
                         ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'sale',
-                            child: Text('Terjual'),
-                          ),
-                          DropdownMenuItem(
+                        items: [
+                          if (!selected.isRaw)
+                            const DropdownMenuItem(
+                              value: 'sale',
+                              child: Text('Terjual'),
+                            ),
+                          const DropdownMenuItem(
                             value: 'damaged',
                             child: Text('Rusak / kedaluwarsa'),
                           ),
-                          DropdownMenuItem(
+                          const DropdownMenuItem(
                             value: 'other',
                             child: Text('Lainnya'),
                           ),
@@ -271,7 +299,9 @@ class _MovementPageState extends State<MovementPage> {
                         onChanged: (_) => setState(() {}),
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
-                          labelText: isIncoming
+                          labelText: selected.isRaw
+                              ? 'Total harga beli (Rp)'
+                              : isIncoming
                               ? 'Harga beli per satuan (Rp)'
                               : 'Harga jual per satuan (Rp)',
                         ),
@@ -282,7 +312,8 @@ class _MovementPageState extends State<MovementPage> {
                               : null;
                         },
                       ),
-                      if (int.tryParse(quantity.text) != null &&
+                      if (!selected.isRaw &&
+                          int.tryParse(quantity.text) != null &&
                           int.tryParse(price.text) != null)
                         Text(
                           'Total: ${rupiah(int.parse(quantity.text) * int.parse(price.text))}',
