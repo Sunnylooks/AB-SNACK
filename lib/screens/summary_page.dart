@@ -84,12 +84,24 @@ class _SummaryPageState extends State<SummaryPage> {
                   title: const Text('HPP barang terjual'),
                   trailing: Text(rupiah(result['hpp'])),
                 ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Laba kotor penjualan'),
-                  trailing: Text(
-                    rupiah(result['profit']),
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: result['profit'] < 0
+                        ? const Color(0xffffe5d9)
+                        : const Color(0xffffd44a),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Laba kotor penjualan'),
+                      Text(
+                        rupiah(result['profit']),
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                    ],
                   ),
                 ),
                 const Divider(),

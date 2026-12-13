@@ -195,7 +195,17 @@ void main() {
         await tester.pumpAndSettle();
         expect(api.branch, 'taman-cibodas');
         expect(
-          find.text('Transaksi hari ini: 1 masuk · 0 keluar'),
+          find.descendant(
+            of: find.byKey(const ValueKey('Masuk hari ini')),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('Keluar hari ini')),
+            matching: find.text('0'),
+          ),
           findsOneWidget,
         );
       } else {

@@ -1,0 +1,891 @@
+import 'package:flutter/material.dart';
+
+import 'models/inventory.dart';
+import 'services/inventory_api.dart';
+
+const red = Color(0xffa51f27),
+    yellow = Color(0xffffd44a),
+    ink = Color(0xff29272a),
+    paper = Color(0xfff9f8f4);
+void main() => runApp(const SnackApp());
+
+class SnackApp extends StatelessWidget {
+  const SnackApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'AB SNACK',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      useMaterial3: true,
+      scaffoldBackgroundColor: paper,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: red,
+        primary: red,
+        surface: paper,
+      ),
+      fontFamily: 'Roboto',
+      appBarTheme: const AppBarTheme(
+        backgroundColor: paper,
+        foregroundColor: ink,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: Color(0xffddd9d0)),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: red,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(0, 50),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      ),
+    ),
+    home: const InventoryHome(),
+  );
+}
+
+class InventoryHome extends StatefulWidget {
+  const InventoryHome({super.key});
+  @override
+  State<InventoryHome> createState() => _InventoryHomeState();
+}
+
+class _InventoryHomeState extends State<InventoryHome> {
+  final api = InventoryApi();
+  List<Product> products = [];
+  List<Movement> movements = [];
+  bool loading = true;
+  String? error;
+  int tab = 0;
+  String query = '', filter = 'Semua';
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  Future<void> refresh() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final result = await Future.wait([api.products(), api.movements()]);
+      if (!mounted) return;
+      setState(() {
+        products = result[0] as List<Product>;
+        movements = result[1] as List<Movement>;
+        loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = e.toString();
+          loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> openProduct([Product? p]) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProductForm(api: api, product: p),
+      ),
+    );
+    if (changed == true) refresh();
+  }
+
+  Future<void> openMovement({String kind = 'in', Movement? movement}) async {
+    if (products.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tambahkan barang terlebih dahulu.')),
+      );
+      return;
+    }
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MovementForm(
+          api: api,
+          products: products,
+          kind: kind,
+          movement: movement,
+        ),
+      ),
+    );
+    if (changed == true) refresh();
+  }
+
+  Future<void> remove(String resource, int id) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Hapus data?'),
+        content: const Text('Data yang dihapus tidak dapat dikembalikan.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    try {
+      await api.request('DELETE', '/$resource/$id');
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Data berhasil dihapus.')));
+      refresh();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+  }
+
+  void productDetails(Product p) {
+    showModalBottomSheet(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(p.name, style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 8),
+              Text('Stok tersedia: ${p.stock} ${p.unit}'),
+              const SizedBox(height: 18),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Ubah barang'),
+                onTap: () {
+                  Navigator.pop(c);
+                  openProduct(p);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Hapus barang'),
+                onTap: () {
+                  Navigator.pop(c);
+                  remove('products', p.id);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void movementDetails(Movement m) {
+    showModalBottomSheet(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(m.name, style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 8),
+              Text(
+                '${m.kind == 'in' ? 'Barang masuk' : 'Barang keluar'} · ${m.quantity} ${m.unit} · ${m.date}',
+              ),
+              if (m.note.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(m.note),
+                ),
+              const SizedBox(height: 12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Ubah transaksi'),
+                onTap: () {
+                  Navigator.pop(c);
+                  openMovement(movement: m);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Hapus transaksi'),
+                onTap: () {
+                  Navigator.pop(c);
+                  remove('movements', m.id);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String today() => DateTime.now().toIso8601String().substring(0, 10);
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: loading
+            ? const Center(child: CircularProgressIndicator())
+            : error != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(error!, textAlign: TextAlign.center),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: refresh,
+                        child: const Text('Coba lagi'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : IndexedStack(
+                index: tab,
+                children: [home(), productList(), history()],
+              ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tab,
+        onDestinationSelected: (i) => setState(() {
+          tab = i;
+          query = '';
+        }),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            label: 'Beranda',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.inventory_2_outlined),
+            label: 'Barang',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.list_alt_outlined),
+            label: 'Riwayat',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget heading(String title, String subtitle) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 27,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -.7,
+            color: ink,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(subtitle, style: const TextStyle(color: Color(0xff716d68))),
+      ],
+    ),
+  );
+  Widget home() {
+    final current = movements.where((m) => m.date == today());
+    final countIn = current.where((m) => m.kind == 'in').length;
+    final countOut = current.where((m) => m.kind == 'out').length;
+    return RefreshIndicator(
+      onRefresh: refresh,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+        children: [
+          const Row(
+            children: [
+              Text(
+                'AB',
+                style: TextStyle(
+                  fontSize: 29,
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                  color: red,
+                ),
+              ),
+              SizedBox(width: 6),
+              Text(
+                'SNACK',
+                style: TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.w800,
+                  color: red,
+                  letterSpacing: -1,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 34),
+          const Text(
+            'Catatan stok',
+            style: TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -.8,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Pantau barang masuk dan keluar.',
+            style: TextStyle(color: Color(0xff716d68)),
+          ),
+          const SizedBox(height: 24),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: yellow,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Jenis barang',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  '${products.length}',
+                  style: const TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 15),
+          Row(
+            children: [
+              Expanded(child: stat('Transaksi masuk hari ini', countIn)),
+              const SizedBox(width: 12),
+              Expanded(child: stat('Transaksi keluar hari ini', countOut)),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => openMovement(),
+                  child: const Text('Barang masuk'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 50),
+                    foregroundColor: red,
+                    side: const BorderSide(color: red),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: () => openMovement(kind: 'out'),
+                  child: const Text('Barang keluar'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 32),
+          const Text(
+            'Aktivitas terbaru',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          if (movements.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Text('Belum ada aktivitas stok.'),
+            )
+          else
+            ...movements.take(4).map(movementTile),
+        ],
+      ),
+    );
+  }
+
+  Widget stat(String label, int n) => Container(
+    padding: const EdgeInsets.all(15),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: const Color(0xffebe8e1)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: Color(0xff716d68)),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          '$n',
+          style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w700),
+        ),
+      ],
+    ),
+  );
+  Widget productList() {
+    final list = products
+        .where((p) => p.name.toLowerCase().contains(query.toLowerCase()))
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        heading('Barang', 'Daftar dan jumlah stok tersedia.'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: TextField(
+            key: const ValueKey('productSearch'),
+            onChanged: (v) => setState(() => query = v),
+            decoration: const InputDecoration(hintText: 'Cari nama barang'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: list.isEmpty
+              ? Center(
+                  child: Text(
+                    products.isEmpty
+                        ? 'Belum ada barang. Tambahkan barang pertama.'
+                        : 'Barang tidak ditemukan.',
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  itemCount: list.length,
+                  separatorBuilder: (_, index) => const Divider(height: 1),
+                  itemBuilder: (_, i) {
+                    final p = list[i];
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                      title: Text(
+                        p.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(p.unit),
+                      trailing: Text(
+                        '${p.stock}',
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onTap: () => productDetails(p),
+                    );
+                  },
+                ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(20),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () => openProduct(),
+              child: const Text('Tambah barang'),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget history() {
+    final list = movements
+        .where(
+          (m) =>
+              (filter == 'Semua' ||
+                  (filter == 'Masuk' && m.kind == 'in') ||
+                  (filter == 'Keluar' && m.kind == 'out')) &&
+              m.name.toLowerCase().contains(query.toLowerCase()),
+        )
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        heading('Riwayat', 'Pergerakan stok yang sudah dicatat.'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: TextField(
+            key: const ValueKey('historySearch'),
+            onChanged: (v) => setState(() => query = v),
+            decoration: const InputDecoration(hintText: 'Cari nama barang'),
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          child: Row(
+            children: ['Semua', 'Masuk', 'Keluar']
+                .map(
+                  (v) => Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(v),
+                      selected: filter == v,
+                      onSelected: (_) => setState(() => filter = v),
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+        Expanded(
+          child: list.isEmpty
+              ? const Center(
+                  child: Text('Tidak ada transaksi untuk ditampilkan.'),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  itemCount: list.length,
+                  separatorBuilder: (_, index) => const Divider(height: 1),
+                  itemBuilder: (_, i) => movementTile(list[i]),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget movementTile(Movement m) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+    subtitle: Text(
+      '${m.date} · ${m.kind == 'in' ? 'Masuk' : 'Keluar'}${m.note.isEmpty ? '' : ' · ${m.note}'}',
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    ),
+    trailing: Text(
+      '${m.kind == 'in' ? '+' : '−'}${m.quantity} ${m.unit}',
+      style: TextStyle(
+        fontWeight: FontWeight.w700,
+        color: m.kind == 'in' ? const Color(0xff33664d) : red,
+      ),
+    ),
+    onTap: () => movementDetails(m),
+  );
+}
+
+class ProductForm extends StatefulWidget {
+  final InventoryApi api;
+  final Product? product;
+  const ProductForm({super.key, required this.api, this.product});
+  @override
+  State<ProductForm> createState() => _ProductFormState();
+}
+
+class _ProductFormState extends State<ProductForm> {
+  final form = GlobalKey<FormState>();
+  late TextEditingController name, unit, initial;
+  bool saving = false;
+  @override
+  void initState() {
+    super.initState();
+    name = TextEditingController(text: widget.product?.name);
+    unit = TextEditingController(text: widget.product?.unit);
+    initial = TextEditingController(
+      text: '${widget.product?.initialStock ?? 0}',
+    );
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    unit.dispose();
+    initial.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (!form.currentState!.validate()) return;
+    setState(() => saving = true);
+    try {
+      final p = widget.product;
+      await widget.api.request(
+        p == null ? 'POST' : 'PUT',
+        p == null ? '/products' : '/products/${p.id}',
+        {
+          'name': name.text.trim(),
+          'unit': unit.text.trim(),
+          'initial_stock': int.parse(initial.text),
+        },
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Barang berhasil disimpan.')),
+      );
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(widget.product == null ? 'Tambah barang' : 'Ubah barang'),
+    ),
+    body: SafeArea(
+      child: Form(
+        key: form,
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            const Text(
+              'Informasi barang',
+              style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            const Text('Isi nama, satuan, dan jumlah stok awal.'),
+            const SizedBox(height: 24),
+            TextFormField(
+              controller: name,
+              decoration: const InputDecoration(labelText: 'Nama barang'),
+              validator: (v) => v == null || v.trim().isEmpty
+                  ? 'Nama barang wajib diisi.'
+                  : null,
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: unit,
+              decoration: const InputDecoration(
+                labelText: 'Satuan',
+                hintText: 'Contoh: bungkus',
+              ),
+              validator: (v) =>
+                  v == null || v.trim().isEmpty ? 'Satuan wajib diisi.' : null,
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: initial,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Stok awal',
+                helperText: 'Jumlah stok saat pertama kali dicatat.',
+              ),
+              validator: (v) {
+                final n = int.tryParse(v ?? '');
+                return n == null || n < 0
+                    ? 'Masukkan angka nol atau lebih.'
+                    : null;
+              },
+            ),
+            const SizedBox(height: 30),
+            FilledButton(
+              onPressed: saving ? null : save,
+              child: Text(saving ? 'Menyimpan...' : 'Simpan barang'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class MovementForm extends StatefulWidget {
+  final InventoryApi api;
+  final List<Product> products;
+  final String kind;
+  final Movement? movement;
+  const MovementForm({
+    super.key,
+    required this.api,
+    required this.products,
+    required this.kind,
+    this.movement,
+  });
+  @override
+  State<MovementForm> createState() => _MovementFormState();
+}
+
+class _MovementFormState extends State<MovementForm> {
+  final form = GlobalKey<FormState>();
+  late int productId;
+  late String kind;
+  late DateTime day;
+  late TextEditingController quantity, note;
+  bool saving = false;
+  @override
+  void initState() {
+    super.initState();
+    final m = widget.movement;
+    productId = m?.productId ?? widget.products.first.id;
+    kind = m?.kind ?? widget.kind;
+    day = m == null ? DateTime.now() : DateTime.parse(m.date);
+    quantity = TextEditingController(text: m?.quantity.toString() ?? '');
+    note = TextEditingController(text: m?.note ?? '');
+  }
+
+  @override
+  void dispose() {
+    quantity.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (!form.currentState!.validate()) return;
+    setState(() => saving = true);
+    try {
+      final m = widget.movement;
+      await widget.api.request(
+        m == null ? 'POST' : 'PUT',
+        m == null ? '/movements' : '/movements/${m.id}',
+        {
+          'product_id': productId,
+          'kind': kind,
+          'quantity': int.parse(quantity.text),
+          'date': day.toIso8601String().substring(0, 10),
+          'note': note.text.trim(),
+        },
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Transaksi berhasil disimpan.')),
+      );
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.products.firstWhere((p) => p.id == productId);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.movement != null
+              ? 'Ubah transaksi'
+              : kind == 'in'
+              ? 'Barang masuk'
+              : 'Barang keluar',
+        ),
+      ),
+      body: SafeArea(
+        child: Form(
+          key: form,
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              const Text(
+                'Pilih barang',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<int>(
+                initialValue: productId,
+                items: widget.products
+                    .map(
+                      (p) => DropdownMenuItem(value: p.id, child: Text(p.name)),
+                    )
+                    .toList(),
+                onChanged: (v) => setState(() => productId = v!),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xffffefb7),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'Stok tersedia: ${p.stock} ${p.unit}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(height: 20),
+              TextFormField(
+                controller: quantity,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: kind == 'in' ? 'Jumlah masuk' : 'Jumlah keluar',
+                  suffixText: p.unit,
+                ),
+                validator: (v) {
+                  final n = int.tryParse(v ?? '');
+                  return n == null || n <= 0
+                      ? 'Masukkan jumlah lebih dari nol.'
+                      : null;
+                },
+              ),
+              const SizedBox(height: 16),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Tanggal'),
+                subtitle: Text(day.toIso8601String().substring(0, 10)),
+                trailing: const Icon(Icons.calendar_today_outlined, size: 20),
+                onTap: () async {
+                  final selected = await showDatePicker(
+                    context: context,
+                    initialDate: day,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2100),
+                  );
+                  if (selected != null) setState(() => day = selected);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: note,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Catatan (opsional)',
+                ),
+              ),
+              const SizedBox(height: 30),
+              FilledButton(
+                onPressed: saving ? null : save,
+                child: Text(saving ? 'Menyimpan...' : 'Simpan transaksi'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -64,11 +64,16 @@ class _MovementPageState extends State<MovementPage> {
             ? selectedId
             : data.any((p) => p.id == widget.movement?.productId)
             ? widget.movement!.productId
+            : widget.kind == 'out'
+            ? data
+                  .firstWhere(
+                    (p) => !p.isRaw && p.costInitialized && p.stock > 0,
+                    orElse: () => data.first,
+                  )
+                  .id
             : data.first.id;
-        if (widget.movement == null &&
-            data.isNotEmpty &&
-            data.firstWhere((p) => p.id == selectedId).isRaw) {
-          reason = 'damaged';
+        if (widget.movement == null && data.isNotEmpty) {
+          selectProduct(data.firstWhere((p) => p.id == selectedId));
         }
         loading = false;
       });
@@ -80,6 +85,15 @@ class _MovementPageState extends State<MovementPage> {
         });
       }
     }
+  }
+
+  void selectProduct(Product product) {
+    selectedId = product.id;
+    quantity.clear();
+    reason = product.isRaw ? 'damaged' : 'sale';
+    price.text = widget.kind == 'out' && !product.isRaw && product.sellPrice > 0
+        ? '${product.sellPrice}'
+        : '';
   }
 
   @override
@@ -183,6 +197,7 @@ class _MovementPageState extends State<MovementPage> {
                   padding: const EdgeInsets.all(20),
                   children: [
                     DropdownButtonFormField<int>(
+                      isExpanded: true,
                       initialValue: selectedId,
                       decoration: const InputDecoration(
                         labelText: 'Pilih barang',
@@ -204,19 +219,17 @@ class _MovementPageState extends State<MovementPage> {
                           ? null
                           : (value) => setState(() {
                               if (selectedId == value) return;
-                              selectedId = value;
-                              quantity.clear();
-                              price.clear();
-                              reason =
-                                  products
-                                      .firstWhere((p) => p.id == value)
-                                      .isRaw
-                                  ? 'damaged'
-                                  : 'sale';
+                              selectProduct(
+                                products.firstWhere((p) => p.id == value),
+                              );
                             }),
                     ),
                     const SizedBox(height: 16),
-                    Text('Stok tersedia: ${selected!.stock} ${selected.unit}'),
+                    Text('Stok tersedia: ${selected!.stockLabel}'),
+                    if (!isIncoming && selected.isRaw)
+                      const Text(
+                        'Untuk penjualan, pilih hasil Kemas barang. Bahan curah dicatat berdasarkan berat.',
+                      ),
                     if (!selected.costInitialized) ...[
                       const SizedBox(height: 12),
                       const Text(
@@ -345,6 +358,7 @@ class _MovementPageState extends State<MovementPage> {
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: note,
+                      minLines: 1,
                       maxLines: 3,
                       decoration: const InputDecoration(
                         labelText: 'Catatan (opsional)',

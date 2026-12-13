@@ -64,8 +64,12 @@ class _DocumentsPageState extends State<DocumentsPage> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text('#${d['id']} · ${titles[d['kind']]}'),
-                subtitle: Text(
-                  "${d['created']} · ${d['items'][0]['name']}\n${statusText(d)}",
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text("${d['created']} · ${d['items'][0]['name']}"),
+                    StatusLabel(statusText(d), warning: d['status'] != 'done'),
+                  ],
                 ),
                 trailing: d['amount'] == 0 ? null : Text(rupiah(d['amount'])),
                 onTap: () async {
@@ -153,6 +157,7 @@ class _ReceiptState extends State<Receipt> {
       builder: (c) => StatefulBuilder(
         builder: (c, update) => AlertDialog(
           title: Text('Retur ${item['name']}'),
+          scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -217,10 +222,7 @@ class _ReceiptState extends State<Receipt> {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           Text("${d['created']} · ${d['actor']}"),
-          Text(
-            statusText(d),
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
+          StatusLabel(statusText(d), warning: d['status'] != 'done'),
           if (d['confirmed_by'] != null)
             Text("Dikonfirmasi oleh ${d['confirmed_by']} · ${d['completed']}"),
           if (d['invoice'] != null)

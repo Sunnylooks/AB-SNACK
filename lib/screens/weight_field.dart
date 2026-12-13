@@ -21,17 +21,18 @@ class WeightField extends StatefulWidget {
     super.key,
     this.allowZero = false,
     this.readOnly = false,
+    this.startInKg = true,
   });
   final String label;
   final TextEditingController grams;
-  final bool allowZero, readOnly;
+  final bool allowZero, readOnly, startInKg;
 
   @override
   State<WeightField> createState() => _WeightFieldState();
 }
 
 class _WeightFieldState extends State<WeightField> {
-  bool kg = true;
+  late bool kg = widget.startInKg;
 
   @override
   Widget build(BuildContext context) {

@@ -134,7 +134,7 @@ class _ProductPageState extends State<ProductPage> {
               if (!product.isRaw)
                 Text('Harga jual: ${rupiah(product.sellPrice)}'),
               Text('Stok minimum: ${product.minStock} ${product.unit}'),
-              Text('Stok tersedia: ${product.stock} ${product.unit}'),
+              Text('Stok tersedia: ${product.stockLabel}'),
               Text(
                 product.costInitialized
                     ? 'Modal rata-rata: ${product.costLabel}'
@@ -268,12 +268,18 @@ class _ProductPageState extends State<ProductPage> {
                             return ListTile(
                               contentPadding: EdgeInsets.zero,
                               title: Text(item.name),
-                              subtitle: Text(
-                                [
-                                  '${item.categoryLabel} · ${item.isRaw ? 'Bahan baku (g)' : item.unit}',
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${item.categoryLabel} · ${item.isRaw ? 'Bahan baku (g)' : item.unit}',
+                                  ),
                                   if (item.needsRestock)
-                                    '${item.stock == 0 ? "Habis" : "Menipis"} · Min. ${item.minStock}',
-                                ].join('\n'),
+                                    StatusLabel(
+                                      '${item.stock == 0 ? "Habis" : "Menipis"} · Min. ${item.minStock} ${item.unit}',
+                                      warning: true,
+                                    ),
+                                ],
                               ),
                               trailing: Text(
                                 '${item.stock}',
@@ -312,7 +318,7 @@ class _ProductPageState extends State<ProductPage> {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                     child: SizedBox(
                       width: double.infinity,
                       child: FilledButton(
@@ -446,7 +452,9 @@ class _ProductEditorState extends State<ProductEditor> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Bahan baku'),
-                  subtitle: const Text('Ditimbang sebelum dikemas'),
+                  subtitle: const Text(
+                    'Beli kiloan untuk dikemas ulang. Gunakan Kemas barang sebelum dijual di kasir.',
+                  ),
                   value: raw,
                   onChanged: saving
                       ? null
@@ -481,10 +489,7 @@ class _ProductEditorState extends State<ProductEditor> {
                   controller: initial,
                   readOnly: widget.product?.costInitialized == true,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Stok awal',
-                    helperText: 'Jumlah stok saat pertama kali dicatat.',
-                  ),
+                  decoration: const InputDecoration(labelText: 'Stok awal'),
                   validator: (value) {
                     final amount = int.tryParse(value ?? '');
                     return amount == null || amount < 0
@@ -524,6 +529,7 @@ class _ProductEditorState extends State<ProductEditor> {
                 maxLength: 40,
                 decoration: InputDecoration(
                   labelText: 'Kategori (opsional)',
+                  counterText: '',
                   hintText: 'Contoh: Kacang',
                   suffixIcon: widget.categories.isEmpty
                       ? null
@@ -560,7 +566,7 @@ class _ProductEditorState extends State<ProductEditor> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     labelText: 'Stok minimum',
-                    helperText: 'Peringatan muncul saat stok mencapai batas ini atau lebih rendah. Isi 0 untuk stok habis saja.',
+                    helperText: 'Isi 0 untuk peringatan stok habis saja.',
                     helperMaxLines: 4,
                   ),
                   validator: (value) {

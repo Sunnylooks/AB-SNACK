@@ -135,7 +135,17 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: StockAppHome(api: api)));
       await tester.pumpAndSettle();
       expect(
-        find.text('Transaksi hari ini: 1 masuk · 1 keluar'),
+        find.descendant(
+          of: find.byKey(const ValueKey('Masuk hari ini')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('Keluar hari ini')),
+          matching: find.text('1'),
+        ),
         findsOneWidget,
       );
       await tester.tap(find.text('Riwayat'));

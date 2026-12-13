@@ -6,7 +6,7 @@ import '../models/inventory.dart';
 import '../services/inventory_api.dart';
 import 'branch_widgets.dart';
 import 'documents_page.dart';
-import 'location_page.dart';
+import 'delivery_address.dart';
 import 'weight_field.dart';
 
 class OperationPage extends StatefulWidget {
@@ -26,12 +26,16 @@ class _OperationPageState extends State<OperationPage> {
   final weight = TextEditingController();
   final loss = TextEditingController(text: '0');
   final measured = TextEditingController();
-  late Future<List<Product>> products = widget.api.products();
+  late Future<List<Product>> products = pos
+      ? Future.value([])
+      : widget.api.products();
   Product? chosen;
+  Product? variant;
+  late final previousPacks = widget.api.request('GET', '/documents');
   String name = '', phone = '', address = '', note = '', payment = 'Tunai';
   String? destination;
   int qty = 0, price = 0, cash = 0;
-  bool busy = false, delivery = false;
+  bool busy = false, loadingItems = false, delivery = false;
   LatLng? point;
   bool get pos => widget.kind == 'pos';
   bool get pack => widget.kind == 'pack';
@@ -179,7 +183,34 @@ class _OperationPageState extends State<OperationPage> {
     },
   );
 
-  Future<void> pick(List<Product> options) async {
+  Future<void> pick() async {
+    setState(() => loadingItems = true);
+    final List<Product> items;
+    try {
+      items = await widget.api.products();
+    } catch (e) {
+      if (mounted) message('$e');
+      return;
+    } finally {
+      if (mounted) setState(() => loadingItems = false);
+    }
+    if (!mounted) return;
+    final options = items.where((p) => !p.isRaw && p.costInitialized).toList();
+    final byId = {for (final p in options) p.id: p};
+    for (final old in cart.keys.toList()) {
+      final fresh = byId[old.id];
+      if (fresh == null) {
+        cart.remove(old);
+        prices.remove(old);
+        message(
+          '${old.name} tidak tersedia lagi dan dikeluarkan dari keranjang.',
+        );
+      } else {
+        cart[fresh] = cart.remove(old)!;
+        final previous = prices.remove(old)!;
+        prices[fresh] = previous == old.sellPrice ? fresh.sellPrice : previous;
+      }
+    }
     String search = '';
     final p = await showModalBottomSheet<Product>(
       context: context,
@@ -188,7 +219,11 @@ class _OperationPageState extends State<OperationPage> {
       builder: (c) => StatefulBuilder(
         builder: (c, update) {
           final filtered = options
-              .where((p) => p.name.toLowerCase().contains(search))
+              .where(
+                (p) =>
+                    p.name.toLowerCase().contains(search) ||
+                    (p.weight > 0 && '${p.weight} g'.contains(search)),
+              )
               .toList();
           return Padding(
             padding: EdgeInsets.fromLTRB(
@@ -201,22 +236,49 @@ class _OperationPageState extends State<OperationPage> {
               children: [
                 TextField(
                   decoration: const InputDecoration(labelText: 'Cari barang'),
-                  onChanged: (s) => update(() => search = s.toLowerCase()),
+                  onChanged: (s) =>
+                      update(() => search = s.trim().toLowerCase()),
                 ),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: filtered.length,
-                    itemBuilder: (_, i) {
-                      final item = filtered[i];
-                      return ListTile(
-                        title: Text(item.name),
-                        subtitle: Text('${item.stock} ${item.unit}'),
-                        trailing: Text(rupiah(item.sellPrice)),
-                        enabled: item.stock > (cart[item] ?? 0),
-                        onTap: () => Navigator.pop(c, item),
-                      );
-                    },
+                if (items.any((p) => !p.costInitialized))
+                  const Text(
+                    'Barang tanpa modal awal perlu dilengkapi di menu Barang.',
                   ),
+                if (items.any((p) => p.isRaw))
+                  TextButton(
+                    onPressed: () async {
+                      Navigator.pop(c);
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => OperationPage(widget.api, 'pack'),
+                        ),
+                      );
+                      if (mounted) await pick();
+                    },
+                    child: const Text('Kemas bahan baku dulu'),
+                  ),
+                Expanded(
+                  child: filtered.isEmpty
+                      ? Center(
+                          child: Text(
+                            search.isEmpty
+                                ? 'Belum ada kemasan siap jual di ${widget.api.branchName}.'
+                                : 'Barang tidak ditemukan.',
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: filtered.length,
+                          itemBuilder: (_, i) {
+                            final item = filtered[i];
+                            return ListTile(
+                              title: Text(item.name),
+                              subtitle: Text(item.stockLabel),
+                              trailing: Text(rupiah(item.sellPrice)),
+                              enabled: item.stock > (cart[item] ?? 0),
+                              onTap: () => Navigator.pop(c, item),
+                            );
+                          },
+                        ),
                 ),
                 TextButton(
                   onPressed: () => Navigator.pop(c),
@@ -236,22 +298,22 @@ class _OperationPageState extends State<OperationPage> {
     });
   }
 
-  List<Widget> cashier(List<Product> options) => [
+  List<Widget> cashier() => [
     OutlinedButton(
-      onPressed: () => pick(options),
-      child: const Text('Pilih barang'),
+      onPressed: pick,
+      child: Text(loadingItems ? 'Memuat barang...' : 'Pilih barang'),
     ),
     for (final p in cart.keys)
       Card(
-        key: ValueKey(p.id),
+        key: ValueKey((p.id, p.sellPrice)),
         margin: const EdgeInsets.only(top: 10),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(p.name, style: Theme.of(context).textTheme.titleMedium),
-              Text('Tersedia ${p.stock} ${p.unit}'),
+              Text('Tersedia ${p.stockLabel}'),
               Row(
                 children: [
                   Expanded(
@@ -286,7 +348,7 @@ class _OperationPageState extends State<OperationPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(rupiah(cart[p]! * prices[p]!)),
+                  Expanded(child: Text(rupiah(cart[p]! * prices[p]!))),
                   TextButton(
                     onPressed: () => setState(() => cart.remove(p)),
                     child: const Text('Hapus'),
@@ -297,12 +359,7 @@ class _OperationPageState extends State<OperationPage> {
           ),
         ),
       ),
-    const SizedBox(height: 16),
-    Text(
-      'Total ${rupiah(total)}',
-      style: Theme.of(context).textTheme.headlineSmall,
-    ),
-    const SizedBox(height: 14),
+    const SizedBox(height: 8),
     SegmentedButton<bool>(
       showSelectedIcon: false,
       segments: const [
@@ -321,27 +378,11 @@ class _OperationPageState extends State<OperationPage> {
       required: delivery,
     ),
     if (delivery) ...[
-      field('Nomor HP', (s) => phone = s),
-      field('Alamat dan patokan', (s) => address = s),
-      TextButton(
-        onPressed: () async {
-          final picked = await Navigator.push<LatLng>(
-            context,
-            MaterialPageRoute(builder: (_) => LocationPage(point)),
-          );
-          if (mounted && picked != null) setState(() => point = picked);
-        },
-        child: Text(
-          point == null
-              ? 'Pilih titik di peta (opsional)'
-              : 'Ubah titik · ${point!.latitude.toStringAsFixed(5)}, ${point!.longitude.toStringAsFixed(5)}',
-        ),
-      ),
-      if (point != null)
-        TextButton(
-          onPressed: () => setState(() => point = null),
-          child: const Text('Hapus titik'),
-        ),
+      field('Nomor HP', (s) => phone = s, initial: phone),
+      DeliveryAddress(address, point, (text, destination) {
+        address = text;
+        point = destination;
+      }),
     ],
     DropdownButtonFormField<String>(
       key: ValueKey(delivery),
@@ -363,7 +404,47 @@ class _OperationPageState extends State<OperationPage> {
     ],
   ];
 
-  List<Widget> inventory(List<Product> options) {
+  Widget variants(Product raw, List<Product> items) => FutureBuilder(
+    future: previousPacks,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return const Text(
+          'Riwayat kemasan gagal dimuat. Isi varian secara manual.',
+        );
+      }
+      if (!snapshot.hasData) return const LinearProgressIndicator();
+      final names = {
+        for (final doc in snapshot.data as List)
+          if (doc['kind'] == 'pack' && doc['items'][0]['product_id'] == raw.id)
+            doc['items'][0]['name'],
+      };
+      final matches = items.where(
+        (x) => x.weight > 0 && names.contains(x.name),
+      );
+      if (matches.isEmpty) return const SizedBox.shrink();
+      return DropdownButtonFormField<Product>(
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Varian kemasan'),
+        hint: const Text('Varian baru'),
+        items: [
+          const DropdownMenuItem(value: null, child: Text('Varian baru')),
+          for (final x in matches)
+            DropdownMenuItem(
+              value: x,
+              child: Text('${x.name} · ${x.weight} g'),
+            ),
+        ],
+        onChanged: (x) => setState(() {
+          variant = x;
+          name = x?.name ?? '';
+          weight.text = x == null ? '' : '${x.weight}';
+          price = x?.sellPrice ?? 0;
+        }),
+      );
+    },
+  );
+
+  List<Widget> inventory(List<Product> options, List<Product> items) {
     final p = chosen;
     return [
       DropdownButtonFormField<Product>(
@@ -381,6 +462,7 @@ class _OperationPageState extends State<OperationPage> {
         validator: (v) => v == null ? 'Pilih barang dahulu.' : null,
         onChanged: (v) => setState(() {
           chosen = v;
+          variant = null;
           measured.clear();
           qty = price = 0;
           name = '';
@@ -397,19 +479,33 @@ class _OperationPageState extends State<OperationPage> {
               const SizedBox(height: 12),
               Text('Stok ${p.stock} ${p.unit} · ${p.costLabel}'),
               if (pack) ...[
-                field('Nama varian, misalnya Koro 100 g', (s) => name = s),
-                WeightField('Isi per bungkus', weight),
+                variants(p, items),
+                if (variant == null) ...[
+                  field('Nama varian, misalnya Koro 100 g', (s) => name = s),
+                  WeightField('Isi per bungkus', weight, startInKg: false),
+                ],
                 number('Jumlah bungkus', (n) => qty = n),
-                number('Harga jual per bungkus (Rp)', (n) => price = n),
-                WeightField('Susut', loss, allowZero: true),
+                KeyedSubtree(
+                  key: ValueKey(variant?.id),
+                  child: number(
+                    'Harga jual per bungkus (Rp)',
+                    (n) => price = n,
+                    initial: variant?.sellPrice,
+                  ),
+                ),
+                WeightField('Susut', loss, allowZero: true, startInKg: false),
                 ListenableBuilder(
                   listenable: Listenable.merge([weight, loss]),
                   builder: (context, _) {
                     final g = int.tryParse(weight.text) ?? 0;
                     final left =
                         p.stock - g * qty - (int.tryParse(loss.text) ?? 0);
-                    return Text(
-                      'Sisa bahan $left g\nPerkiraan HPP ${rupiah(((p.costPerKg ?? 0) * g / 1000).round())} per bungkus',
+                    if (g == 0) return const SizedBox.shrink();
+                    return StatusLabel(
+                      left < 0
+                          ? 'Bahan kurang ${-left} g'
+                          : 'Sisa bahan $left g\nPerkiraan HPP ${rupiah(((p.costPerKg ?? 0) * g / 1000).round())} per bungkus',
+                      warning: left < 0,
                     );
                   },
                 ),
@@ -460,11 +556,9 @@ class _OperationPageState extends State<OperationPage> {
         }
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final options = s.data!
-            .where(
-              (p) => p.costInitialized && (pos ? !p.isRaw : !pack || p.isRaw),
-            )
+            .where((p) => p.costInitialized && (!pack || p.isRaw))
             .toList();
-        if (options.isEmpty) {
+        if (!pos && options.isEmpty) {
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
@@ -475,31 +569,65 @@ class _OperationPageState extends State<OperationPage> {
           );
         }
         return AbsorbPointer(
-          absorbing: busy,
+          absorbing: busy || loadingItems,
           child: Form(
             key: form,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
+            child: SafeArea(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ...pos ? cashier(options) : inventory(options),
-                  field(
-                    count ? 'Alasan selisih' : 'Catatan (opsional)',
-                    (s) => note = s,
-                    required: count,
+                  Expanded(
+                    child: SingleChildScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ...pos ? cashier() : inventory(options, s.data!),
+                          field(
+                            count
+                                ? 'Alasan selisih'
+                                : delivery
+                                ? 'Nomor rumah dan patokan (opsional)'
+                                : 'Catatan (opsional)',
+                            (s) => note = s,
+                            required: count,
+                            initial: note,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 24),
-                  FilledButton(
-                    onPressed: busy ? null : save,
-                    child: Text(
-                      busy
-                          ? 'Menyimpan...'
-                          : delivery
-                          ? 'Kirim pesanan'
-                          : pos
-                          ? 'Selesaikan transaksi'
-                          : titles[widget.kind]!,
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surface,
+                      border: Border(
+                        top: BorderSide(color: Theme.of(context).dividerColor),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (pos)
+                          Text(
+                            'Total ${rupiah(total)}',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        FilledButton(
+                          onPressed: busy ? null : save,
+                          child: Text(
+                            busy
+                                ? 'Menyimpan...'
+                                : delivery
+                                ? 'Kirim pesanan'
+                                : pos
+                                ? 'Selesaikan transaksi'
+                                : titles[widget.kind]!,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],

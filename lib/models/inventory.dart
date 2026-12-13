@@ -7,6 +7,8 @@ class Product {
   final bool costInitialized;
   final int? averageCost, costPerKg;
   final bool isRaw;
+  String get stockLabel =>
+      '$stock $unit${weight > 0 ? ' · $weight g/$unit' : ''}';
   String get costLabel => isRaw
       ? '${rupiah(costPerKg ?? 0)} / kg'
       : '${rupiah(averageCost ?? 0)} / $unit';

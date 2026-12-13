@@ -33,6 +33,8 @@ class _StockAppHomeState extends State<StockAppHome> {
               children: [
                 Text(
                   '${widget.api.username} · ${widget.api.role == 'owner' ? 'Owner' : 'Staff'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
                 if (widget.api.role == 'owner')
@@ -208,54 +210,72 @@ class _DashboardPageState extends State<DashboardPage> {
       final incoming = todayItems.where((item) => item.kind == 'in').length;
       final outgoing = todayItems.where((item) => item.kind == 'out').length;
       return ListView(
-        padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
         children: [
-          const Text(
-            'AB SNACK',
-            style: TextStyle(
-              color: Color(0xffa51f27),
-              fontSize: 25,
-              fontWeight: FontWeight.w900,
-              fontStyle: FontStyle.italic,
-            ),
+          const Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Catatan stok',
+                style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
+              ),
+              Text(
+                'AB SNACK',
+                style: TextStyle(
+                  color: Color(0xffa51f27),
+                  fontSize: 17,
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 32),
-          const Text(
-            'Catatan stok',
-            style: TextStyle(fontSize: 29, fontWeight: FontWeight.w800),
-          ),
-          const Text('Pantau barang masuk dan keluar.'),
-          const SizedBox(height: 24),
+          const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
             decoration: BoxDecoration(
               color: const Color(0xffffd44a),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Jenis barang'),
-                Text(
-                  '${products.length}',
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
+                for (final metric in [
+                  ('Jenis barang', products.length),
+                  ('Masuk hari ini', incoming),
+                  ('Keluar hari ini', outgoing),
+                ])
+                  Expanded(
+                    child: Column(
+                      key: ValueKey(metric.$1),
+                      children: [
+                        Text(
+                          '${metric.$2}',
+                          style: const TextStyle(
+                            fontSize: 23,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          metric.$1,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 6),
           if (restock > 0)
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton(
+              child: FilledButton.tonal(
                 onPressed: widget.onRestock,
                 child: Text('$restock barang perlu diisi ulang'),
               ),
             ),
-          Text('Transaksi hari ini: $incoming masuk · $outgoing keluar'),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
@@ -266,56 +286,64 @@ class _DashboardPageState extends State<DashboardPage> {
               child: const Text('Lihat ringkasan penjualan'),
             ),
           ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton(
-                  onPressed: () => openMovement('in'),
-                  child: const Text('Barang masuk'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => openMovement('out'),
-                  child: const Text('Barang keluar'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final kind in ['pack', 'transfer', 'count'])
-                ActionChip(
-                  label: Text(titles[kind]!),
-                  onPressed: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => OperationPage(widget.api, kind),
+          LayoutBuilder(
+            builder: (context, constraints) => Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final (label, kind) in [
+                  ('Barang masuk', 'in'),
+                  ('Barang keluar', 'out'),
+                  (titles['pack']!, 'pack'),
+                  (titles['transfer']!, 'transfer'),
+                  (titles['count']!, 'count'),
+                  ('Nota dan kiriman', 'docs'),
+                ])
+                  SizedBox(
+                    width: (constraints.maxWidth - 8) / 2,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 10,
+                        ),
+                        minimumSize: const Size(0, 44),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        backgroundColor: switch (kind) {
+                          'in' => Theme.of(context).colorScheme.primary,
+                          'out' => Theme.of(
+                            context,
+                          ).colorScheme.secondaryContainer,
+                          _ => const Color(0xffefebe6),
+                        },
+                        foregroundColor: kind == 'in'
+                            ? Colors.white
+                            : const Color(0xff352923),
                       ),
-                    );
-                    if (mounted) widget.onChanged();
-                  },
-                ),
-              ActionChip(
-                label: const Text('Nota dan kiriman'),
-                onPressed: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => DocumentsPage(widget.api),
+                      onPressed: () async {
+                        if (kind == 'in' || kind == 'out') {
+                          await openMovement(kind);
+                          return;
+                        }
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => kind == 'docs'
+                                ? DocumentsPage(widget.api)
+                                : OperationPage(widget.api, kind),
+                          ),
+                        );
+                        if (mounted) widget.onChanged();
+                      },
+                      child: Text(label, textAlign: TextAlign.center),
                     ),
-                  );
-                  if (mounted) widget.onChanged();
-                },
-              ),
-            ],
+                  ),
+              ],
+            ),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 18),
           const Text(
             'Aktivitas terbaru',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
