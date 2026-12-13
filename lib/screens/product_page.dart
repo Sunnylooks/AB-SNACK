@@ -1,3 +1,8 @@
+// Halaman Barang dan formulir produk.
+// ProductPage menangani pencarian, filter stok, detail, dan penghapusan barang.
+// ProductEditor dipakai untuk menambah dan mengubah barang, termasuk kategori,
+// satuan, jenis bahan baku, harga, dan batas stok minimum.
+
 import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';

@@ -1,3 +1,8 @@
+// Kolom berat bahan baku yang dipakai di beberapa formulir.
+// WeightField menyediakan pilihan kg dan gram. parseGrams() menerima koma
+// atau titik desimal untuk kg dan mengubah input menjadi gram bilangan bulat.
+// Contohnya, 1,075 kg disimpan sebagai 1075 gram.
+
 import 'package:flutter/material.dart';
 
 int? parseGrams(String input, {required bool kg}) {

@@ -1,3 +1,7 @@
+// Komponen bersama untuk menampilkan cabang dan status.
+// BranchTitle menampilkan judul dan nama cabang aktif. branchOptions menyediakan
+// pilihan cabang untuk dropdown. StatusLabel membedakan status biasa dan peringatan.
+
 import 'package:flutter/material.dart';
 
 import '../services/inventory_api.dart';

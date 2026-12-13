@@ -1,3 +1,7 @@
+// Formulir penetapan modal awal untuk barang yang belum memiliki modal.
+// Pengguna memeriksa stok dan mengisi modal per satuan. save() meminta
+// konfirmasi sebelum menyimpan modal sebagai dasar perhitungan HPP.
+
 import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';

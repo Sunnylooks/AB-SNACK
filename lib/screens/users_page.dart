@@ -1,3 +1,8 @@
+// Halaman Akun untuk pemilik.
+// UsersPage menampilkan akun staf serta pilihan pindah cabang dan hapus akun.
+// StaffForm membuat akun staf. PasswordForm digunakan untuk mengganti kata
+// sandi pemilik atau mengatur ulang kata sandi staf.
+
 import 'package:flutter/material.dart';
 
 import '../services/inventory_api.dart';

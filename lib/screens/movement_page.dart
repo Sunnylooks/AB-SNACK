@@ -1,3 +1,8 @@
+// Formulir tambah dan ubah transaksi barang masuk atau keluar.
+// selectProduct() menyesuaikan isian dengan barang yang dipilih. Formulir
+// mencakup jumlah atau berat, harga, tanggal, catatan, dan alasan barang keluar.
+// Untuk transaksi dengan beberapa produk dalam satu nota, lihat OperationPage.
+
 import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';

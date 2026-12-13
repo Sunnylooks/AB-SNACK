@@ -1,3 +1,7 @@
+// Pintu masuk aplikasi. LoginGate menentukan apakah pengguna melihat
+// formulir masuk atau StockAppHome. restore() memeriksa sesi tersimpan saat
+// aplikasi dibuka, sedangkan login() dan logout() menangani masuk dan keluar.
+
 import 'package:flutter/material.dart';
 
 import '../services/inventory_api.dart';

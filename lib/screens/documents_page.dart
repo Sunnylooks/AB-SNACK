@@ -1,3 +1,8 @@
+// Halaman Nota dan kiriman.
+// DocumentsPage menampilkan daftar dokumen cabang. Receipt menampilkan rincian
+// dan tindakan sesuai jenis serta status nota, seperti membuka rute di Google Maps,
+// mengonfirmasi penerimaan, membatalkan kiriman, atau mencatat retur.
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';

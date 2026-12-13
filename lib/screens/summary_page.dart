@@ -1,3 +1,7 @@
+// Ringkasan penjualan cabang aktif berdasarkan rentang tanggal.
+// Halaman ini menampilkan penjualan, HPP barang terjual, laba kotor, dan
+// pembelian barang. Laba kotor belum memperhitungkan biaya operasional.
+
 import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';

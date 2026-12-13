@@ -1,3 +1,9 @@
+// Navigasi utama, Beranda, dan Riwayat.
+// StockAppHome mengatur tab, cabang aktif, dan akses menu sesuai peran.
+// DashboardPage menampilkan ringkasan stok, pintasan, dan aktivitas terbaru.
+// HistoryPage menangani pencarian, filter, detail, koreksi, dan hapus transaksi.
+// Kedua halaman memakai MovementTile untuk menampilkan satu baris transaksi.
+
 import 'package:flutter/material.dart';
 
 import '../models/inventory.dart';

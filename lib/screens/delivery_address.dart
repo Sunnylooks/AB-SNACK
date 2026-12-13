@@ -1,3 +1,8 @@
+// Kolom alamat dan peta kecil di formulir pengiriman kasir.
+// search() mencari saran lewat Photon setelah pengguna berhenti mengetik.
+// select() dan onPositionChanged mengirim alamat serta titik tujuan ke kasir.
+// Alamat tetap bisa dipakai tanpa pin jika pencarian gagal.
+
 import 'dart:async';
 import 'dart:convert';
 

@@ -1,3 +1,9 @@
+// Formulir kasir dan operasional stok. widget.kind menentukan alurnya.
+// cashier() mengatur keranjang, pembayaran, dan pilihan di toko atau pengiriman.
+// Alamat dan peta pengiriman ada di delivery_address.dart.
+// inventory() menangani pengemasan, transfer cabang, dan stok opname.
+// save() mengirim transaksi ke API melalui POST /documents.
+
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:uuid/uuid.dart';
