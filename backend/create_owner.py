@@ -1,4 +1,7 @@
 """Buat akun owner pertama secara interaktif tanpa menaruh password di source."""
+# getpass() menyembunyikan kata sandi saat diketik. Jika konfirmasi cocok,
+# AuthStore.create_user() memeriksa syarat pembuatan pemilik pertama.
+
 import getpass
 import sqlite3
 

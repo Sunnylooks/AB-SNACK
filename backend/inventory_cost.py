@@ -1,4 +1,9 @@
 """HPP rata-rata berjalan tanpa mengubah riwayat sebelum modal awal dicatat."""
+# replay() mulai dari modal awal, lalu membaca mutasi menurut tanggal dan ID.
+# Barang masuk menambah jumlah dan nilai stok. Barang keluar mengurangi nilai
+# stok sebesar jumlah keluar dikali modal rata-rata saat itu. Untuk penjualan,
+# laba kotor adalah nilai penjualan dikurangi HPP.
+
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 

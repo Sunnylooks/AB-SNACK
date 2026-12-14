@@ -1,4 +1,9 @@
 """Dokumen stok. Semua baris dan perubahan status disimpan dalam satu transaksi."""
+# Transaksi stok yang menghasilkan nota. Operation memuat data transaksi
+# dan Line mewakili satu baris barang. submit() memproses pengemasan, kasir,
+# pengiriman, transfer cabang, stok opname, dan retur dalam satu transaksi per nota.
+# move() mencatat mutasi stok. finish() menyelesaikan atau membatalkan kiriman.
+
 import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal

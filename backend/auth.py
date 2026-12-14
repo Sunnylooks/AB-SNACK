@@ -1,4 +1,8 @@
 """Penyimpanan akun dan sesi untuk API AB SNACK."""
+# create_user() menyimpan hash kata sandi. login() memeriksa kredensial
+# dan menerbitkan token. get_user() mencari pengguna berdasarkan token.
+# logout() mengakhiri sesi dan change_password() menangani perubahan kata sandi.
+
 import hashlib
 import hmac
 import secrets

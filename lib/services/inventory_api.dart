@@ -1,3 +1,9 @@
+// InventoryApi menghubungkan layar Flutter dengan REST API FastAPI.
+// login(), restoreSession(), dan logout() mengelola sesi pengguna.
+// request() menyertakan cabang aktif dan token jika tersedia, lalu menangani
+// respons JSON dan kesalahan. products() dan movements() mengubah hasil GET
+// menjadi daftar objek Product dan Movement dari models/inventory.dart.
+
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;

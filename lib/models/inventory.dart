@@ -1,3 +1,7 @@
+// Product mewakili satu barang, sedangkan Movement mencatat satu mutasi stok.
+// fromJson() mengubah data dari API menjadi objek Dart. toJson() memilih kolom
+// yang dikirim saat menyimpan perubahan. rupiah() memformat angka untuk tampilan.
+
 class Product {
   final int id, initialStock, stock;
   final String name, unit, category;

@@ -1,3 +1,8 @@
+# StockTests memeriksa validasi dan pembatalan perubahan saat stok menjadi negatif.
+# HttpApiTests memakai TestClient dan SQLite sementara untuk menguji rute FastAPI.
+# Cari test_login_and_roles() untuk hak akses dan test_pack_sell_deliver_transfer_and_count()
+# untuk alur dari pengemasan hingga stok opname.
+
 import os, tempfile, unittest
 from pathlib import Path
 import sys

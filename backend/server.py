@@ -1,3 +1,9 @@
+# Pusat rute FastAPI. init() menyiapkan SQLite dan connect() membuka koneksi.
+# current_user() memeriksa sesi, active_branch() memeriksa akses cabang,
+# dan owner_only() membatasi pengelolaan akun untuk pemilik.
+# Cari /products untuk barang, /movements untuk mutasi, dan /summary untuk
+# ringkasan penjualan. Rute /documents meneruskan transaksi ke operations.py.
+
 import os, sqlite3
 from typing import Literal
 from operations import Branch, Operation, today, init_documents, submit, finish, unpack

@@ -1,3 +1,7 @@
+# CostTests membuat database sementara dengan format lama untuk menguji
+# pembaruan skema tanpa kehilangan riwayat. Skenario lain memeriksa modal
+# rata-rata, pembulatan HPP, barang rusak, dan penjualan di bawah modal.
+
 import os
 import sqlite3
 import tempfile
